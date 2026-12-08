@@ -18,6 +18,7 @@ export default defineConfig({
 	fmt: { useTabs: true },
 	lint: {
 		options: { typeAware: true, typeCheck: true },
-		ignorePatterns: ["record.ts", "*.mjs"],
+		// demo.js runs in the browser, and this package's types are a Worker's.
+		ignorePatterns: ["record.ts", "*.mjs", "src/demo.js"],
 	},
 });

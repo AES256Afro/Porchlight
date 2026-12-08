@@ -25,7 +25,7 @@
 }
 
 .sidebar {
-	padding-bottom: 140px;
+	padding-bottom: 230px;
 }
 
 @media (max-width: 900px) {
@@ -41,6 +41,104 @@
 	}
 
 	body {
-		padding-bottom: 88px;
+		padding-bottom: 130px;
+	}
+}
+
+.demo-note p {
+	margin: 0 0 6px;
+}
+
+.demo-note .demo-links a {
+	margin-right: 10px;
+	white-space: nowrap;
+}
+
+.demo-note .demo-world {
+	color: var(--ink);
+}
+
+.demo-note .demo-switch {
+	width: 100%;
+	justify-content: center;
+}
+
+/* The strip below a page that is empty until something is set up. It lines up with the page's own
+   column (.page in base.css) and sits in the space the page leaves at its foot. */
+.demo-strip {
+	max-width: 1280px;
+	margin: -40px auto 0;
+	padding: 0 32px 64px;
+}
+
+.demo-strip-box {
+	padding: 14px 16px;
+	border: 1px dashed var(--field-border);
+	border-radius: var(--radius-md);
+	background: var(--surface);
+	color: var(--ink-2);
+	font-size: var(--text-md);
+}
+
+.demo-strip-box > p {
+	margin: 0 0 10px;
+	max-width: 80ch;
+}
+
+.demo-strip strong,
+.demo-project h3 {
+	color: var(--ink);
+}
+
+.demo-project {
+	margin-top: 16px;
+	padding-top: 14px;
+	border-top: 1px solid var(--hairline);
+}
+
+.demo-project h3 {
+	margin: 0 0 6px;
+	font-size: var(--text-md);
+}
+
+.demo-project p {
+	margin: 0 0 10px;
+	max-width: 80ch;
+}
+
+.demo-files {
+	margin: 0 0 14px;
+	padding-left: 18px;
+}
+
+.demo-files code,
+.demo-log {
+	font-family: var(--mono);
+	font-size: var(--text-sm);
+}
+
+.demo-log {
+	margin: 0;
+	padding: 10px 12px;
+	max-height: 260px;
+	overflow: auto;
+	border: 1px solid var(--hairline);
+	border-radius: var(--radius-sm);
+	background: var(--page);
+	color: var(--ink);
+	white-space: pre-wrap;
+}
+
+@media (max-width: 900px) {
+	.demo-strip {
+		padding: 0 16px 24px;
+	}
+
+	.demo-note .demo-world {
+		display: none;
+	}
+
+	.demo-note .demo-switch {
+		width: auto;
 	}
 }
