@@ -112,7 +112,7 @@ async function renderList(view, context) {
 				results,
 				emptyState(
 					"No discussions yet",
-					"Ask a model to explain a finding, summarise the roadmap, answer a question about a scan or analyse a Cloudflare audit. Its answer is kept here, and you can ask follow-up questions under it.",
+					"Ask a model to explain a finding, summarize the roadmap, answer a question about a scan or analyze a Cloudflare audit. Its answer is kept here, and you can ask follow-up questions under it.",
 					h("a", { class: "button primary", href: "#/findings" }, "Go to the findings"),
 				),
 			);

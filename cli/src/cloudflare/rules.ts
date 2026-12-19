@@ -540,7 +540,7 @@ function originExposureCheck(records: DnsRecord[]): CfCheck {
 }
 
 function dnsOnlyCheck(records: DnsRecord[]): CfCheck {
-	const why = "A DNS-only (grey cloud) record sends visitors straight to the server, without Cloudflare's firewall, DDoS protection or HTTPS. That is right for mail and some other services, and a gap for a website.";
+	const why = "A DNS-only (gray cloud) record sends visitors straight to the server, without Cloudflare's firewall, DDoS protection or HTTPS. That is right for mail and some other services, and a gap for a website.";
 	const dnsOnlyRule = defineRule({ id: "dns-only", area: "dns", title: "DNS-only records", why: why });
 	const mailHosts = new Set(records.filter((record) => record.type === "MX").map((record) => record.content.toLowerCase().replace(/\.$/, "").replace(/^\d+\s+/, "")));
 	const direct = records.filter(

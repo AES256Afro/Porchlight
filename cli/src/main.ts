@@ -180,7 +180,7 @@ export async function reposSbom(args: string[], deps: { run?: Runner; write?: (t
 	} else (deps.write ?? print)(text);
 	// Advice beside the packages (FT-6, FT-7), on the error stream so the SBOM itself can be piped. It never changes the exit code.
 	const review = sbomLicenceReview(sbom);
-	if (Object.keys(review).length > 0) warn(`Licences to review: ${licenceSummary(review)} (each is marked porchlight:licence-risk in the SBOM)`);
+	if (Object.keys(review).length > 0) warn(`Licenses to review: ${licenceSummary(review)} (each is marked porchlight:licence-risk in the SBOM)`);
 	for (const item of sbomAdvice(sbom)) warn(`Advice (${item.level}) ${item.repo}: ${item.text}`);
 	if (missed > 0) warn(`porchlight: ${missed === 1 ? "1 repository" : `${missed} repositories`} could not be read, and the SBOM names ${missed === 1 ? "it" : "them"} as not covered`);
 	return missed > 0 ? 1 : 0;

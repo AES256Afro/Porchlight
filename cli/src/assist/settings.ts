@@ -30,7 +30,7 @@ export type ModelTask = (typeof MODEL_TASKS)[number];
 
 /** Each task in the Settings page's words. */
 export const TASK_WORDS: Record<ModelTask, string> = {
-	explain: "Explain, Summarise and Ask",
+	explain: "Explain, Summarize and Ask",
 	analysis: "Deeper analysis",
 	mural: "Murals for exports",
 	investigate: "Investigations",

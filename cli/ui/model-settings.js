@@ -159,7 +159,7 @@ export async function modelSection() {
 		replace(
 			section,
 			h("h2", { id: "model-title" }, "Model"),
-			h("p", { class: "sub" }, "Explains findings, summarises the roadmap, answers questions and runs Deeper analysis. Use any model you like, and change it whenever you want."),
+			h("p", { class: "sub" }, "Explains findings, summarizes the roadmap, answers questions and runs Deeper analysis. Use any model you like, and change it whenever you want."),
 			inUse(),
 			h(
 				"fieldset",
@@ -188,7 +188,7 @@ export async function modelSection() {
 			h("div", { class: "model-help" }, ...stepNodes(choice.help)),
 			choice.group === "hosted"
 				? banner("warning", `This sends data to ${choice.name}`, [
-						`Only when you click Explain, Summarise, Ask or Deeper analysis: what the page shows about those findings, and for Deeper analysis the lines of your code that import a vulnerable package. It is billed to your key.`,
+						`Only when you click Explain, Summarize, Ask or Deeper analysis: what the page shows about those findings, and for Deeper analysis the lines of your code that import a vulnerable package. It is billed to your key.`,
 						"Never secret values, author names, emails, the monitor's token or a domain's verification record. Saving this choice sends nothing.",
 					])
 				: null,

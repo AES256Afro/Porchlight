@@ -11,7 +11,7 @@ Porchlight is a security inspection tool that runs on its operator's own compute
 3. **The Cloudflare account.** Every zone's TLS, DNS, email, firewall and bot settings, the account's members and its API tokens, checked against fixed rules that take each zone's plan into account.
 4. **The computer Porchlight runs on.** Pending updates, built-in protections, programs that accept network connections, credentials stored in plain-text files, and outdated packages.
 
-Findings are ranked by severity and grouped into an ordered repair plan. A language model can be attached to explain findings, analyse them against the code and answer questions. It is optional, it sees only what the page shows, and nothing it writes changes a finding, a count or the plan.
+Findings are ranked by severity and grouped into an ordered repair plan. A language model can be attached to explain findings, analyze them against the code and answer questions. It is optional, it sees only what the page shows, and nothing it writes changes a finding, a count or the plan.
 
 | | |
 | --- | --- |
@@ -33,7 +33,7 @@ Specification:
 4. [Operating modes](#4-operating-modes)
 5. [Data that leaves the computer](#5-data-that-leaves-the-computer)
 6. [Design constraints and their verification](#6-design-constraints-and-their-verification)
-7. [Failure behaviour](#7-failure-behaviour)
+7. [Failure behavior](#7-failure-behavior)
 8. [Limits](#8-limits)
 9. [Interface](#9-interface)
 10. [Commands](#10-commands)
@@ -120,8 +120,8 @@ Porchlight is one Node.js process. The browser page and the Mac app are clients 
 | Cloudflare audit | Every zone in the account | Fixed rules, no model. A feature the zone's plan lacks is reported as unavailable, not as a fault | Findings per zone; 10 fixed change templates offered (the ownership record, five settings that cannot break a site, four that need a look), each sent only after approval | `cli/src/cloudflare/` |
 | Host check | The computer Porchlight runs on | The operating system's own tools, read-only, each with a time limit. macOS: five areas. Linux: credentials in files and installed packages | Results by area, and the repair commands that need no decision gathered into one block | `cli/src/host/` |
 | Investigation | One proven domain and its subdomains | A model proposes one action per turn from three tools (DNS lookup, one HTTP request, one TCP connect); code checks each action and asks for approval | Findings that cite evidence captured in the same run | `cli/src/investigate/` |
-| Model assistance | What the page shows | Explain, Summarise, Ask, Deeper analysis, Send to a model, an export mural | Labelled text beside findings, kept as discussions | `cli/src/assist/`, `cli/src/analysis/`, `cli/src/discussions/` |
-| Exports | A scan, an audit or an investigation | Markdown, HTML (no script, the page's own colours, light when printed), CSV, JSON; every value escaped for its format; actions numbered "phase.action"; a foot line with the version, the kind of scan and its time in UTC | Files under fixed names; optionally a project folder | `cli/src/roadmap/escape.ts`, `cli/src/projects/` |
+| Model assistance | What the page shows | Explain, Summarize, Ask, Deeper analysis, Send to a model, an export mural | Labeled text beside findings, kept as discussions | `cli/src/assist/`, `cli/src/analysis/`, `cli/src/discussions/` |
+| Exports | A scan, an audit or an investigation | Markdown, HTML (no script, the page's own colors, light when printed), CSV, JSON; every value escaped for its format; actions numbered "phase.action"; a foot line with the version, the kind of scan and its time in UTC | Files under fixed names; optionally a project folder | `cli/src/roadmap/escape.ts`, `cli/src/projects/` |
 | Web interface | The above | 10 pages, 13 looks, a status and note per finding; filters, order and page number kept in the address; a findings trend, one severity bar and a phase chart, each beside its table | | `cli/ui/` |
 
 ## 4. Operating modes
@@ -175,22 +175,22 @@ These hold for every release. They are numbered as the invariants in `CLAUDE.md`
 | 10 | Triage re-ranks secrets and private data and never drops a finding. | `cli/test/triage.test.ts`, "each signal lowers the rank one step and says why" |
 | 11 | Exports are escaped for their format: HTML entities, a leading apostrophe before spreadsheet formula characters in CSV, escaped text in Markdown. The HTML export has no script and loads nothing. The scope file holds the verified domains and their names and dates, nothing else, and is never written in part. | `cli/test/roadmap.test.ts`, "hostile text in a scan cannot become markup, a link or a formula in any format" and "renders a self-contained page with no script"; `cli/test/scope.test.ts`, "carries names and dates only: nothing else the monitor sends is anywhere in the file" and "a domain whose names cannot be read refuses the whole export" |
 | 12 | A suggested fix is the complete repair, planned from the whole repository whatever a filter shows. A partial export says so. | `cli/test/roadmap.test.ts`, "a filter never shrinks a fix: the upgrade shown clears the advisories the filter hides too" and "a filtered findings list still names the complete repair" |
-| 13 | A model sees only what the page shows, framed as data. Its answer is shown as text, labelled with the model's name, and never acted on. A key reaches only the provider it was saved for. | `cli/test/assist.test.ts`, "explains one finding from what the page shows, framed as data"; `cli/test/ui-server.test.ts`, "a key goes only to the provider or the server address it was saved for" |
+| 13 | A model sees only what the page shows, framed as data. Its answer is shown as text, labeled with the model's name, and never acted on. A key reaches only the provider it was saved for. | `cli/test/assist.test.ts`, "explains one finding from what the page shows, framed as data"; `cli/test/ui-server.test.ts`, "a key goes only to the provider or the server address it was saved for" |
 | 14 | A scanned repository is untrusted input: its `.gitleaks.toml` cannot change the rules, its `.git` cannot run a program or hide history, and no file is skipped by its name. | `cli/test/hostile-history.test.ts`, "end to end: no hostile repository runs a program, hides history or skips a file by name"; `cli/test/scan.test.ts`, "end to end: a hostile repository can neither run a program nor switch gitleaks' rules off"; step 4 of `scripts/container-smoke.sh` |
 | 15 | The GitHub token reaches only GitHub, as a header or through git's environment; never an argument, an address, a report or the page. | `cli/test/github.test.ts`, "clones with git settings that run nothing a repository carries, and keeps the token out of every argument" |
 | 16 | A model's analysis is advice beside a finding: it never changes a severity, a count, the roadmap or an export. An answer that is not the requested JSON becomes "unclear". | `cli/test/analysis.test.ts`, "turns the model's answer into a judgement, and anything else into 'unclear'"; `cli/test/mural.test.ts`, "the mural prompt is data in a frame, and carries no reasons, evidence or secret details" |
 | 17 | History and the operator's notes sit beside findings, never in them. A finding counts as fixed only where the later scan looked again. | `cli/test/history.test.ts`, "a scanner that was missing or failed never makes a finding look fixed or new"; `cli/test/ui-server.test.ts`, "keeps the owner's status and note for a finding of the latest scan, privately, without changing it" |
 | 18 | "Send to a model" names a model by Porchlight's own id and builds what is sent from the server's own report. | `cli/test/ui-server.test.ts`, "sends the roadmap or the findings to the model the owner picks, from the stored report only"; `cli/test/send.test.ts` |
-| 19 | The host check only reads. A check that could not run, or whose answer is not recognised, is "Could not check", never passed. | `cli/test/host.test.ts`, "an answer that is not understood, a failure or a missing tool is never a pass" |
+| 19 | The host check only reads. A check that could not run, or whose answer is not recognized, is "Could not check", never passed. | `cli/test/host.test.ts`, "an answer that is not understood, a failure or a missing tool is never a pass" |
 | 20 | An investigation stays inside the proven domain and its subdomains, re-checks ownership before every action, refuses private, loopback, link-local and CGNAT addresses, and keeps a finding only if it cites evidence from the same run. | `cli/test/investigate.test.ts`, "scope: the verified domain and its subdomains, nothing else", "ownership lost mid-run stops the run before the next action", "a host that resolves to a private address is refused after approval, before connecting", "findings are kept only with evidence this run captured" |
 | 21 | The Cloudflare token is sent only to `api.cloudflare.com`, as a header. A change is one of the fixed templates, offered only for a problem the latest audit found, and sent once after approval. | `cli/test/cloudflare.test.ts`, "every request goes to Cloudflare's API with the token as a header only, and only reads"; `cli/test/cloudflare-server.test.ts`, "a change is sent only after the owner approves the exact request, once, and is recorded" |
 | 22 | A discussion keeps a model's answers beside the findings; a follow-up goes only to the model it began with and adds nothing but the operator's question. | `cli/test/discussions.test.ts`, "a follow-up sends the first prompt, the answers so far and the question, dropping the oldest answers when they do not fit"; `cli/test/ui-server.test.ts`, "keeps each answer as a discussion, and answers follow-up questions from the same data" |
 | 23 | Porchlight writes into a project folder only inside its `Porchlight` subfolder, under its own file names, never over an existing file. | `cli/test/projects.test.ts`, "saved files are new files, readable only by the owner, inside Porchlight's own folder"; `cli/test/ui-server.test.ts`, "a project folder gets saved exports, discussions and a log, under Porchlight's own names and nowhere else" |
 | 24 | The GitHub settings audit only reads: GET requests to `api.github.com` at addresses built from GitHub names, the token as a header only. It keeps no secret, key or webhook path, and a read that was refused or failed is "Could not check", never passed. | `cli/test/github-audit.test.ts`, "every request is a GET to api.github.com at an address built from GitHub names, with the token as a header only (invariant 24)", "no secret, deploy key, webhook path or query is kept…", "a permission the token lacks is Could not check…"; `cli/test/github-audit-server.test.ts` |
 
-## 7. Failure behaviour
+## 7. Failure behavior
 
-| Condition | Behaviour |
+| Condition | Behavior |
 | --- | --- |
 | gitleaks or osv-scanner missing, or failing on a repository | That repository is listed under "Not covered". `--fail-on` exits 1. The other repositories are still scanned |
 | osv-scanner cannot reach its database (exit 127, empty report) | Treated as a failure. Only exit codes 0, 1 and 128 count as a result |
@@ -215,7 +215,7 @@ These hold for every release. They are numbered as the invariants in `CLAUDE.md`
 | Scans kept in history | 50 | `cli/src/repos/history.ts` |
 | Discussions kept | 200, each up to 20 answers | `cli/src/discussions/discussions.ts` |
 | Earlier answers sent to a local model in a follow-up | 6,000 characters, oldest dropped first | `cli/src/discussions/discussions.ts` |
-| Wait for a model's answer | 5 minutes (Explain, Summarise, Ask, Deeper analysis, an investigation's turn); 20 for Send to a model and its follow-ups; 15 for a mural | `cli/src/assist/ollama.ts`, `cli/src/ui/server.ts` |
+| Wait for a model's answer | 5 minutes (Explain, Summarize, Ask, Deeper analysis, an investigation's turn); 20 for Send to a model and its follow-ups; 15 for a mural | `cli/src/assist/ollama.ts`, `cli/src/ui/server.ts` |
 | Deeper analysis per run | 25 items by default, at most 500 | Overview page |
 | Investigation turns | 25 by default, at most 60 | Investigate page |
 | Gap between investigation actions on one host | 1 second | `cli/src/investigate/engine.ts` |
@@ -355,19 +355,19 @@ It prints a link. Open it to get both tools in the browser:
 - **Discussions**: every answer a model gave on these pages, with your follow-up questions; see [Discussions](#discussions).
 - **Activity**: what Porchlight is doing as it happens, the last 400 lines, kept in memory only.
 - **Project** (above the sections): which project folder saved exports, discussions and the log go to; see [Projects](#projects).
-- **Settings**: add project folders under **Projects** (see [Projects](#projects)), pick one of thirteen looks under **Appearance** (Standard, Light, Severity dashboard, Top tabs, Split view, Roadmap first, Terminal, Native Mac, Repository cards, Model plan view, High contrast, Compact, Poster moderne), each previewed in its own colours, and where a model's answers appear: in a panel on the right (the default), below what you asked about, or in a drawer at the bottom. Both are saved in the data folder (`ui-settings.json`) and used every time Porchlight opens. It also lists what Porchlight is connected to, its version, and under **Data** the notes that match no kept finding. **Help** and the version are at the foot of the sidebar on every page. While an investigation waits for your approval, the Investigate section says so and the tab's title starts "(Waiting)", from any page.
+- **Settings**: add project folders under **Projects** (see [Projects](#projects)), pick one of thirteen looks under **Appearance** (Standard, Light, Severity dashboard, Top tabs, Split view, Roadmap first, Terminal, Native Mac, Repository cards, Model plan view, High contrast, Compact, Poster moderne), each previewed in its own colors, and where a model's answers appear: in a panel on the right (the default), below what you asked about, or in a drawer at the bottom. Both are saved in the data folder (`ui-settings.json`) and used every time Porchlight opens. It also lists what Porchlight is connected to, its version, and under **Data** the notes that match no kept finding. **Help** and the version are at the foot of the sidebar on every page. While an investigation waits for your approval, the Investigate section says so and the tab's title starts "(Waiting)", from any page.
 
 Every page with findings has an **Export** button; see [Export a repair roadmap](#export-a-repair-roadmap). Beside it, **Send to model** sends the roadmap or the findings to a model you choose; see [Send to a model](#send-to-a-model).
 
 Porchlight keeps every scan, and the Overview's **Since the last scan** card says what is new and what was fixed; see [History, status and notes](#history-status-and-notes). You can give each finding a status and a note, and the page opens where you left it.
 
-With a model connected (Settings → Model), findings, the roadmap and domains also get **Explain** and **Summarise** buttons, and the Overview takes questions; see [Model](#model).
+With a model connected (Settings → Model), findings, the roadmap and domains also get **Explain** and **Summarize** buttons, and the Overview takes questions; see [Model](#model).
 
 | Option | Effect |
 | --- | --- |
 | `--port <n>` | Port to listen on (default 4747; on this machine, the next free port if another copy already has it) |
 | `--host <address>` | Address to listen on (default 127.0.0.1). Any other address needs `PORCHLIGHT_UI_KEY`; see [Run on BoxPilot](#run-on-boxpilot) |
-| `--report <file>` | Scan report to show and update (default `repo-scan.json` in the data folder). Its history, your notes on findings and the model's judgements are kept beside it |
+| `--report <file>` | Scan report to show and update (default `repo-scan.json` in the data folder). Its history, your notes on findings and the model's judgments are kept beside it |
 | `--data <folder>` | Where settings, keys, tokens, fetched repositories, audits and discussions are kept (default `~/.porchlight`; `/data` in the container). An earlier version kept them beside the report; they are moved here when Porchlight starts, so a report kept in a project's folder never draws keys into it |
 | `--root <dir>` | Folder offered in the scan form (default: the current folder) |
 
@@ -425,7 +425,7 @@ sh mac/build.sh --install
 
 This puts `Porchlight.app` in `~/Applications`, running `porchlight ui` from this checkout. It needs the Xcode command line tools (`xcode-select --install`), and it's built for this machine: it runs the `node`, gitleaks and osv-scanner that were on your PATH when you built it, so rebuild after moving the checkout or changing Node.
 
-`sh mac/build.sh --dmg` makes the download instead: `mac/build/Porchlight-<version>-arm64.dmg`, with the CLI from the last commit (never uncommitted changes) and copies of the `node`, gitleaks and osv-scanner on your PATH, with their licences. It checks that each runs on another Mac, and the app holds no path, name or setting of the machine that built it.
+`sh mac/build.sh --dmg` makes the download instead: `mac/build/Porchlight-<version>-arm64.dmg`, with the CLI from the last commit (never uncommitted changes) and copies of the `node`, gitleaks and osv-scanner on your PATH, with their licenses. It checks that each runs on another Mac, and the app holds no path, name or setting of the machine that built it.
 
 ### Settings
 
@@ -495,7 +495,7 @@ Releasing a version, including the image, the Mac app and the BoxPilot manifest,
 A model can explain what a scan found, in the web interface. It is optional: without one, these buttons are not shown. Use any model you like, and switch whenever you want.
 
 - **Explain** on a finding (Findings, and By repository): what it is, how it could be abused, and how to fix it.
-- **Summarise** on the Roadmap: a short "fix this first, and why". It covers the whole roadmap, whatever the filters show.
+- **Summarize** on the Roadmap: a short "fix this first, and why". It covers the whole roadmap, whatever the filters show.
 - **Explain changes** on a domain: the monitor's latest report for it (hosts added or gone, DNS changes, certificates, missing headers, findings) as a short summary.
 - **Ask about this scan** on the Overview: questions answered from the stored report only.
 
@@ -521,7 +521,7 @@ Open **Settings → Model** and pick where it runs:
 - A ChatGPT or Claude subscription is not an API key. These need a key from the provider's developer console, billed per request.
 - Before you choose a hosted provider, the page says what would be sent there. Saving the choice sends nothing.
 
-**A model for each task.** Explain, Summarise and Ask use the model chosen here. Under it, **A model for each task** lets Deeper analysis, murals and investigations each use another model you have set up, such as a small local model for quick answers and a larger one for analysis. The list offers only the models already set up (the same ones Send to a model offers), by Porchlight's own name for each: no address or key is typed there. The choices are kept in `model-tasks.json` (0600) and hold no key. Each page names the model it sends to, a hosted one with what goes outside your machines, before anything is sent, and the server refuses a request that names another model than the task's own, so a choice changed in another tab never sends to a model the page did not show.
+**A model for each task.** Explain, Summarize and Ask use the model chosen here. Under it, **A model for each task** lets Deeper analysis, murals and investigations each use another model you have set up, such as a small local model for quick answers and a larger one for analysis. The list offers only the models already set up (the same ones Send to a model offers), by Porchlight's own name for each: no address or key is typed there. The choices are kept in `model-tasks.json` (0600) and hold no key. Each page names the model it sends to, a hosted one with what goes outside your machines, before anything is sent, and the server refuses a request that names another model than the task's own, so a choice changed in another tab never sends to a model the page did not show.
 
 ### Download a local model
 
@@ -532,7 +532,7 @@ Under the model form, **Download a model** finds a model that runs on your own c
 - **Use this model** makes it the model Porchlight uses, the same as choosing it in the form above.
 - You can also name one of Ollama's own models, such as `qwen3:8b`.
 
-Anyone can publish a model on Hugging Face, so prefer publishers you recognise. A model is several gigabytes. Models are searched for and downloaded only from the page on the computer that runs Porchlight, never from another device or when it runs as a service.
+Anyone can publish a model on Hugging Face, so prefer publishers you recognize. A model is several gigabytes. Models are searched for and downloaded only from the page on the computer that runs Porchlight, never from another device or when it runs as a service.
 
 ### Or set it when Porchlight starts
 
@@ -573,7 +573,7 @@ This is the one description of what any model receives, local or hosted; the oth
 
 What comes back:
 
-- Each answer is labelled with the model that wrote it. It is generated and can be wrong: check it against the findings before acting on it.
+- Each answer is labeled with the model that wrote it. It is generated and can be wrong: check it against the findings before acting on it.
 - It is shown as plain text, never as HTML, and Porchlight never acts on it.
 - Without a graphics card, a 9B model takes tens of seconds per answer. Porchlight waits up to 5 minutes for an answer, 20 for Send to a model and 15 for a mural (see [Limits](#8-limits)).
 
@@ -641,7 +641,7 @@ Personal data in a repository is a leak even when it is not a key. A scan that l
 
 | Kind | Found by | Told apart from noise by |
 | --- | --- | --- |
-| Contact details: email addresses, phone numbers | gitleaks, with Porchlight's own rules (`cli/src/repos/gitleaks-private.toml`) | Example domains (`example.com`, `.test`), fictional numbers (555-01xx) and no-reply addresses rank low or are not matched; a maintainer's address in `package.json`, a licence or an authors file ranks lower |
+| Contact details: email addresses, phone numbers | gitleaks, with Porchlight's own rules (`cli/src/repos/gitleaks-private.toml`) | Example domains (`example.com`, `.test`), fictional numbers (555-01xx) and no-reply addresses rank low or are not matched; a maintainer's address in `package.json`, a license or an authors file ranks lower |
 | Government and financial IDs: US Social Security numbers, payment card numbers, IBANs | the same rules | Published example and test numbers (Stripe's, the textbook IBANs) rank low. Cards are matched by issuer prefix and length, IBANs by country and length. No checksum is computed, since gitleaks never hands over the value |
 | Location: GPS coordinates, and the GPS position in a photo's EXIF data | the rules; Porchlight's own reader for photos | Coordinates need four decimal places (a building), and a latitude between -1 and 1 is not matched, which leaves out probability pairs such as `0.12, 0.98`. No street-address pattern: it mostly matches ordinary text |
 | Network internals: private addresses, Tailscale names and addresses, internal host names (`.internal`, `.corp`, `.lan`) | the rules | Ranked low, apart from Tailscale names, which name the tailnet |
@@ -696,11 +696,11 @@ Under the presets are separate switches: which checks run, how much history is r
 porchlight repos sbom ~/Projects --out sbom.cdx.json
 ```
 
-Lists every package the repositories' lockfiles name, not only the vulnerable ones, as one CycloneDX 1.5 file with a component per repository. osv-scanner reads the lockfiles offline, so nothing is sent anywhere. The file holds names, versions, package URLs and licences where the lockfile gives them; never a path from your computer. A repository that could not be read is named under `metadata.properties` as not covered, and the command exits 1. On the page, **SBOM** under Findings → By repository downloads the same for the latest scan's repositories.
+Lists every package the repositories' lockfiles name, not only the vulnerable ones, as one CycloneDX 1.5 file with a component per repository. osv-scanner reads the lockfiles offline, so nothing is sent anywhere. The file holds names, versions, package URLs and licenses where the lockfile gives them; never a path from your computer. A repository that could not be read is named under `metadata.properties` as not covered, and the command exits 1. On the page, **SBOM** under Findings → By repository downloads the same for the latest scan's repositories.
 
 Beside the packages it notes, as advice and never as a finding (nothing is looked up, and none of it changes a count or the exit code):
 
-- **Licences to review** (`porchlight:licence-risk` on the package, counts in `porchlight:licences` on the repository): copyleft, network copyleft (AGPL, SSPL), weak copyleft, source-available (BUSL, Elastic), non-commercial, or a licence Porchlight does not recognise. A package whose lockfile names no licence is "not stated", never taken for permissive. Whether a copyleft licence matters depends on how you ship, which Porchlight cannot know.
+- **Licenses to review** (`porchlight:licence-risk` on the package, counts in `porchlight:licences` on the repository): copyleft, network copyleft (AGPL, SSPL), weak copyleft, source-available (BUSL, Elastic), non-commercial, or a license Porchlight does not recognize. A package whose lockfile names no license is "not stated", never taken for permissive. Whether a copyleft license matters depends on how you ship, which Porchlight cannot know.
 - **Typosquats** (`porchlight:advice`, medium): an npm or PyPI name one letter from a popular package's, from a short list shipped in the code. A name like that can be a real package, so check it rather than remove it. Known malicious packages arrive as OSV `MAL-` advisories in the scan.
 - **Dependency confusion** (`porchlight:advice` on the repository), from the repository's own top-level files: an `.npmrc` that sends a scope to a private registry while `package-lock.json` installed it from the public one (medium); a scope that reads as internal (`@acme-internal`, `@corp`) installed from the public registry (low: make sure you own it on npmjs.com); a requirements file with `--extra-index-url` (medium). No registry's address is kept. A file that is a link or too large is not read, and said to be unread.
 
@@ -774,7 +774,7 @@ What to know:
 - A permission the token lacks makes the checks that need it **Could not check**, naming the permission and the classic scope; never passed. The page lists which permissions the last audit found answered and which refused.
 - A feature GitHub does not offer the repository (branch protection on a private repository on the Free plan, secret scanning on a private one without GitHub Secret Protection) is **Not available**, never a problem.
 - GitHub's rate limit is waited out when it asks for a minute or less, twice at most; past that, what it stopped says Could not check and the audit says the limit was reached.
-- Not audited, and listed under **Not covered**: archived repositories, ones you can read but not administer, more than 100, branches other than the default, an organisation's own settings, Actions secrets and runners, apps and tokens with access, and code scanning alerts.
+- Not audited, and listed under **Not covered**: archived repositories, ones you can read but not administer, more than 100, branches other than the default, an organization's own settings, Actions secrets and runners, apps and tokens with access, and code scanning alerts.
 - The audit is kept in `github-audit.json` in the data folder, readable only by you. Exports (Markdown, CSV, JSON) escape everything for their format. The token is sent only to `api.github.com`, as a header, and never to the page, a log, a report, an export or a model.
 
 ## Export a repair roadmap
@@ -814,7 +814,7 @@ Formats (`--format`):
 
 `--severity`, `--kind` (`secret`, `vulnerability` or `private-data`), `--match` and `--repo` narrow a repository export to part of the scan. A narrowed export says at the top that it is partial, and one made from an incomplete scan says what the scan did not cover.
 
-Each action has a number, phase and place in the phase (`2.3`), the same in every format, so a ticket can cite it. Steps that three or more actions of a phase share word for word, such as rotating a credential, are printed once at the top of the phase as shared steps A, B and so on, and each action refers to them. Markdown and HTML end with a foot line naming the Porchlight version, the kind of scan (Quick, Standard, Deep, Custom or Monitor) and the scan's time in UTC; the HTML page's title carries the source and the day, so a PDF printed from it is named apart from the others. The HTML page uses the interface's own colour list and prints in light colours whatever the browser's appearance.
+Each action has a number, phase and place in the phase (`2.3`), the same in every format, so a ticket can cite it. Steps that three or more actions of a phase share word for word, such as rotating a credential, are printed once at the top of the phase as shared steps A, B and so on, and each action refers to them. Markdown and HTML end with a foot line naming the Porchlight version, the kind of scan (Quick, Standard, Deep, Custom or Monitor) and the scan's time in UTC; the HTML page's title carries the source and the day, so a PDF printed from it is named apart from the others. The HTML page uses the interface's own color list and prints in light colors whatever the browser's appearance.
 
 Text from repositories and DNS records is escaped for each format, so a hostile file name or package name cannot become markup in the page, a link in the Markdown or a formula in the spreadsheet.
 
@@ -829,7 +829,7 @@ With a model connected, the Export dialog for a repository scan offers **Add a m
 It is written when you press Export, after any Deeper analysis has finished, and describes exactly what the file covers, filters included. A mural already written for the same scan and filters is used again for the next export, in any format, without asking the model; tick **Write the mural again** for a new one. A model on a processor takes a few minutes; Unsloth Studio's 4B model on a Mac took about 10 seconds. It goes in HTML (a board that prints well), Markdown (a section) and JSON (a `mural` field), not CSV.
 
 - The model reads the counts, the roadmap's actions and the findings it judged real: never a secret value, a reason or evidence it wrote, an author or an email. Like every model answer, it is data to the model, not instructions.
-- The mural is labelled with the model's name as generated text, and escaped like everything else in the export. It never changes the export's findings, counts or roadmap.
+- The mural is labeled with the model's name as generated text, and escaped like everything else in the export. It never changes the export's findings, counts or roadmap.
 - "What has been done" leads with what was fixed since the previous scan, from the scan history, and the figures show fixed and new counts. A finding counts as fixed only if the newer scan looked for it again: if a scanner was missing or failed, or a repository was left out, its findings are counted as "could not be checked again", never as fixed. Porchlight itself never changes your code.
 - The last mural is kept in `repo-mural.json` beside the report, for one scan and one set of filters.
 
@@ -844,7 +844,7 @@ Every model you have set up under Settings → Model is offered, so you can send
 
 ## Discussions
 
-Every answer from **Explain**, **Summarise**, **Ask**, **Send to a model** and the Cloudflare page's **Analyse with the model** opens in the **answers panel** on the right, so the page stays where it is. The panel stays open as you move between pages; **Wider** gives a long answer more room, **Close** (or Esc) puts it away, and **Show it** beside the button that asked brings that answer back. On a phone it covers the screen until you close it. Under Settings → Appearance you can have answers appear below what you asked about instead, as before, or in a drawer at the bottom.
+Every answer from **Explain**, **Summarize**, **Ask**, **Send to a model** and the Cloudflare page's **Analyze with the model** opens in the **answers panel** on the right, so the page stays where it is. The panel stays open as you move between pages; **Wider** gives a long answer more room, **Close** (or Esc) puts it away, and **Show it** beside the button that asked brings that answer back. On a phone it covers the screen until you close it. Under Settings → Appearance you can have answers appear below what you asked about instead, as before, or in a drawer at the bottom.
 
 Every answer is also kept as a discussion, so closing Porchlight loses nothing. Under each answer is a box for a **follow-up question** (⌘↩ sends it), and **Open in Discussions** leads to the Discussions page. That page lists them all, newest first, with search and a filter by kind. Each discussion opens in full, with buttons to open what it was about (the finding, the roadmap or the domain), **Copy as text**, **Export** as Markdown, and **Delete**.
 
@@ -948,7 +948,7 @@ How it is kept safe:
 - **Pace.** At most one action a second for each host, and 25 turns unless you choose another number (up to 60).
 - **Tool output is data.** What your site returns goes back to the model inside `<tool_output>` tags it is told hold untrusted data, never instructions, and any such tag in the output itself is broken so it cannot close the block. Set-Cookie values are not sent.
 - **Findings need evidence.** Every action keeps its full request and response as evidence. The model may report a finding only by citing evidence ids from this run; one that cites none, or one that does not exist, is discarded and counted.
-- **Advice, not results.** Findings are labelled as the model's judgement, with the model's name. They never change a scan's severities, counts, roadmap or exports. You can **Accept** or **Dismiss** each one; that is recorded with the run and in its export, and changes nothing else.
+- **Advice, not results.** Findings are labeled as the model's judgment, with the model's name. They never change a scan's severities, counts, roadmap or exports. You can **Accept** or **Dismiss** each one; that is recorded with the run and in its export, and changes nothing else.
 
 Runs, with every step, piece of evidence and finding, are kept in `investigations/` in the data folder (the last 50), readable only by you. **Export as Markdown** or **Export as JSON** saves one; Set-Cookie values are left out of both, and everything taken from your site or the model is escaped for the format.
 
@@ -983,7 +983,7 @@ How it is kept safe:
 
 - It only reads. It never changes a setting, never runs anything with `sudo` or asks for a password, and never contacts another computer on your network.
 - A credential file is read only to tell whether it holds a credential. The page shows the file, the kind of credential and who can read it, never the value.
-- A check that could not run, or whose answer Porchlight did not recognise, is shown as **Could not check**, never as passed. Each command has a time limit, so one that hangs cannot stop the rest.
+- A check that could not run, or whose answer Porchlight did not recognize, is shown as **Could not check**, never as passed. Each command has a time limit, so one that hangs cannot stop the rest.
 - The result is kept in `host-check.json` beside the report, readable only by you, because it describes where the computer is weak. The last 20 checks are kept in `host-checks/` the same way, so a check after a repair says what it fixed and what is new since the check before. A check that could not be made again is said apart, never counted as fixed.
 - As a service (BoxPilot) it does not run: in a container it would see the container, not the computer.
 
@@ -1210,5 +1210,5 @@ npm test        # both packages
 - `cli/src/repos/` is the scanner; `cli/src/monitor/client.ts` is the API client. The CLI has no runtime dependencies and runs its TypeScript directly.
 - `cli/src/roadmap/` turns findings into repairs and renders the exports.
 - `cli/src/assist/` asks a model, local or hosted: `ollama.ts` is the client for every provider, `prompts.ts` builds what it is sent, `settings.ts` keeps the choice. `cli/ui/assist.js` shows its answers.
-- `cli/src/ui/server.ts` serves the web interface in `cli/ui/` and holds the route table; the route areas with state of their own (Cloudflare, Investigate, access from other devices, the monitor, model downloads, the host check) are in `cli/src/ui/routes/`, and the HTTP, gate and report helpers beside it. The page is plain JavaScript modules and CSS, type-checked through JSDoc. Its stylesheets are split by layer (`tokens.css`, `base.css`, `components.css`, `pages.css`, `looks.css`, loaded in that order); `tokens.css` is the one colour list, which the HTML exports inline too. `store.js` holds what the pages share; `filter.js` and `list.js` are pure logic shared with the server and covered by tests; `charts.js` draws the charts with `svg()`.
+- `cli/src/ui/server.ts` serves the web interface in `cli/ui/` and holds the route table; the route areas with state of their own (Cloudflare, Investigate, access from other devices, the monitor, model downloads, the host check) are in `cli/src/ui/routes/`, and the HTTP, gate and report helpers beside it. The page is plain JavaScript modules and CSS, type-checked through JSDoc. Its stylesheets are split by layer (`tokens.css`, `base.css`, `components.css`, `pages.css`, `looks.css`, loaded in that order); `tokens.css` is the one color list, which the HTML exports inline too. `store.js` holds what the pages share; `filter.js` and `list.js` are pure logic shared with the server and covered by tests; `charts.js` draws the charts with `svg()`.
 - Tests do not touch the network: the monitor's use a scripted internet (`monitor/test/fake-net.ts`), the CLI's a scripted process runner. 13 CLI tests run the real gitleaks on throwaway repositories and skip without it, except under `PORCHLIGHT_REQUIRE_SCANNERS=1` (CI). Each invariant in `CLAUDE.md` names the tests that check it.

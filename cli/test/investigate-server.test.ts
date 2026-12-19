@@ -234,7 +234,7 @@ test("investigate: end to end with a scripted model, approval, findings, review 
 	assert.equal(exported.status, 200);
 	assert.match(String(exported.headers["content-disposition"]), /filename="porchlight-investigation-\d{4}-\d{2}-\d{2}\.md"/);
 	assert.match(exported.text, /Your review: accepted by you/);
-	assert.match(exported.text, /model's judgement/);
+	assert.match(exported.text, /model's judgment/);
 	assert.equal((await send(server, "GET", `/api/investigate/export?id=${runId}&format=html`)).status, 400);
 	assert.equal((await send(server, "GET", "/api/investigate/run?id=../../etc/passwd")).status, 404);
 });

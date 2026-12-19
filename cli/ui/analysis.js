@@ -85,7 +85,7 @@ export function analysisCard() {
 
 	// Not a live region: progress moves with each judgement. The start and the end are said with announce().
 	const body = h("div");
-	const countInput = /** @type {HTMLInputElement} */ (h("input", { type: "number", name: "limit", value: "25", min: "1", max: "500", class: "narrow", "aria-label": "How many to analyse now" }));
+	const countInput = /** @type {HTMLInputElement} */ (h("input", { type: "number", name: "limit", value: "25", min: "1", max: "500", class: "narrow", "aria-label": "How many to analyze now" }));
 	const everything = /** @type {HTMLInputElement} */ (h("input", { type: "checkbox", name: "all" }));
 	const node = h(
 		"div",
@@ -112,7 +112,7 @@ export function analysisCard() {
 				if (judgedShown !== -1) void loadJudgements();
 				judgedShown = summary.judged;
 			}
-			if (status.state === "running" && said !== "running") announce(`${assistant.model} started analysing`);
+			if (status.state === "running" && said !== "running") announce(`${assistant.model} started analyzing`);
 			else if (status.state !== "running" && said === "running") announce(status.state === "stopped" ? "The analysis stopped" : "The analysis finished");
 			said = status.state;
 			return status.state === "running";
@@ -141,7 +141,7 @@ export function analysisCard() {
 		const missed = notStarted && !running && notStarted.at > finishedAt ? notStarted : null;
 		replace(
 			body,
-			missed ? banner("warning", "The analysis after the Deep scan did not start", [`${missed.why} (${formatWhen(missed.at)}).`, "Analyse below to start it now."]) : null,
+			missed ? banner("warning", "The analysis after the Deep scan did not start", [`${missed.why} (${formatWhen(missed.at)}).`, "Analyze below to start it now."]) : null,
 			h("p", null, analysisProgress(summary)),
 			summary && summary.judged > 0
 				? h(
@@ -159,15 +159,15 @@ export function analysisCard() {
 				? h(
 						"div",
 						{ class: "progress" },
-						h("div", { class: "progress-text" }, h("strong", null, `Analysing ${Math.min(status.done + 1, status.total)} of ${status.total}`), status.current ? h("span", { class: "path" }, status.current) : null),
+						h("div", { class: "progress-text" }, h("strong", null, `Analyzing ${Math.min(status.done + 1, status.total)} of ${status.total}`), status.current ? h("span", { class: "path" }, status.current) : null),
 						h("progress", { max: status.total, value: status.done, "aria-label": "Analysis progress" }),
 					)
 				: null,
 			(status.state === "done" || status.state === "stopped") && status.failed > 0
 				? banner(
 						"warning",
-						status.gaveUp ? `Stopped after ${status.failed.toLocaleString("en-GB")} ${status.failed === 1 ? "finding" : "findings"} could not be analysed in a row` : `${status.failed.toLocaleString("en-GB")} of ${status.total.toLocaleString("en-GB")} could not be analysed`,
-						[...(status.lastError ? [status.lastError] : []), ...(status.gaveUp ? ["The rest were not sent. Check the model under Settings → Model, then analyse again."] : [])],
+						status.gaveUp ? `Stopped after ${status.failed.toLocaleString("en-GB")} ${status.failed === 1 ? "finding" : "findings"} could not be analyzed in a row` : `${status.failed.toLocaleString("en-GB")} of ${status.total.toLocaleString("en-GB")} could not be analyzed`,
+						[...(status.lastError ? [status.lastError] : []), ...(status.gaveUp ? ["The rest were not sent. Check the model under Settings → Model, then analyze again."] : [])],
 					)
 				: null,
 			running || waiting === 0 ? null : h("p", { class: "hint" }, analysisNotice(assistant ?? { configured: true })),
@@ -184,7 +184,7 @@ export function analysisCard() {
 									class: "button primary",
 									onclick: () => void act("/analysis", { limit: Number(countInput.value), severities: everything.checked ? ["critical", "high", "medium", "low"] : ["critical", "high"] }),
 								},
-								"Analyse",
+								"Analyze",
 							)
 						: null,
 				running || waiting === 0 ? null : h("label", { class: "field inline" }, h("span", null, "How many now"), countInput),

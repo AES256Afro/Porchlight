@@ -15,11 +15,11 @@ export type LicenceClass = (typeof LICENCE_CLASSES)[number];
 export const LICENCE_WORDS: Record<LicenceClass, string> = {
 	permissive: "permissive",
 	"weak-copyleft": "weak copyleft (changes to the package itself are shared)",
-	copyleft: "copyleft (a program that includes it is shared under the same licence)",
+	copyleft: "copyleft (a program that includes it is shared under the same license)",
 	"network-copyleft": "network copyleft (also applies to a service others use over a network)",
 	"source-available": "source-available, not open source (limits on use)",
 	"non-commercial": "non-commercial use only",
-	unrecognised: "a licence Porchlight does not recognise",
+	unrecognised: "a license Porchlight does not recognize",
 	"not-stated": "not stated in the lockfile",
 };
 

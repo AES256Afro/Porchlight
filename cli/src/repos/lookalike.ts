@@ -214,7 +214,7 @@ export async function confusionIn(repo: string): Promise<{ advice: PackageAdvice
 			if (scopes.has(scope) && fromPublic) {
 				advice.push({ kind: "confusion", level: "medium", ecosystem: "npm", name, reason: `.npmrc sends ${scope} to a private registry, but the lockfile installed this package from the public one. Check who published it, and install it again from your registry.` });
 			} else if (INTERNAL_SCOPE.test(scope) && (fromPublic || resolved === undefined) && !scopes.has(scope)) {
-				advice.push({ kind: "confusion", level: "low", ecosystem: "npm", name, reason: `${scope} reads as an organisation's own scope, and nothing sends it to a private registry. If it is yours, make sure your organisation owns the scope on npmjs.com.` });
+				advice.push({ kind: "confusion", level: "low", ecosystem: "npm", name, reason: `${scope} reads as an organization's own scope, and nothing sends it to a private registry. If it is yours, make sure your organization owns the scope on npmjs.com.` });
 			}
 		}
 	}

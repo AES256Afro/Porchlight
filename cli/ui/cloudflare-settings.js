@@ -111,7 +111,7 @@ export async function cloudflareSection() {
 						null,
 						"Open ",
 						h("a", { href: guide.templateUrl, target: "_blank", rel: "noopener noreferrer", title: "Opens dash.cloudflare.com in your browser" }, "Create token on Cloudflare"),
-						". It opens Cloudflare's token page with most of the read permissions below ticked. Cloudflare leaves out any it does not recognise without saying so, so check the list.",
+						". It opens Cloudflare's token page with most of the read permissions below ticked. Cloudflare leaves out any it does not recognize without saying so, so check the list.",
 					),
 					h("li", null, "Give it Read for each of these, for all zones and accounts (or only the ones to audit). The audit needs nothing more:"),
 				),

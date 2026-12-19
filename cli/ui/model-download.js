@@ -216,7 +216,7 @@ export async function modelDownloadSection() {
 						},
 						h("summary", null, "Search for a model, or name one"),
 						h("h3", null, "Search Hugging Face"),
-						h("p", { class: "hint" }, `Sends only what you type and choose here to ${state.hub}. Anyone can publish a model there, so prefer publishers you recognise.`),
+						h("p", { class: "hint" }, `Sends only what you type and choose here to ${state.hub}. Anyone can publish a model there, so prefer publishers you recognize.`),
 						h("p", null, machineLine(state.machine)),
 						h(
 							"form",

@@ -186,7 +186,7 @@ export async function chat(config: AssistantConfig, messages: ChatMessage[], opt
 	const host = config.url.host;
 	const failed = (err: unknown): AssistantError => {
 		if (timeout.aborted) return new AssistantError(504, `The model took longer than ${timeoutMs / 1000} seconds. Try again, or use a smaller model`);
-		if (options.signal?.aborted) return new AssistantError(499, "The request was cancelled");
+		if (options.signal?.aborted) return new AssistantError(499, "The request was canceled");
 		const code = (err as { cause?: { code?: unknown } })?.cause?.code;
 		const where = config.provider === undefined || config.provider === "ollama" ? "Is Ollama running there?" : config.provider === "compatible" ? "Is the model server running there?" : "Is this computer online?";
 		return new AssistantError(502, `Could not reach the model at ${host}${typeof code === "string" ? ` (${code})` : ""}. ${where}`);
