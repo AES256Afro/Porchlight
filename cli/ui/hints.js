@@ -130,7 +130,7 @@ export function osvAgeWords(database, when, now = new Date()) {
 export function githubTokenSteps(service) {
 	return [
 		"On GitHub, open Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token.",
-		'Give it access to the repositories you want checked, and under Repository permissions set "Contents" to Read-only. It needs nothing else. For an organisation\'s repositories, choose the organisation as Resource owner; it may have to approve the token.',
+		'Give it access to the repositories you want checked, and under Repository permissions set "Contents" to Read-only. It needs nothing else. For an organization\'s repositories, choose the organization as Resource owner; it may have to approve the token.',
 		service
 			? 'Copy the token. In BoxPilot, open Apps → Porchlight → Settings, paste it into "GitHub token" and confirm. Porchlight restarts with it.'
 			: "Copy the token. In the Mac app, add the line `PORCHLIGHT_GITHUB_TOKEN=<the token>` to `~/.porchlight/app.env`, then quit Porchlight and open it again. If you start it in a terminal with `porchlight ui`, run `export PORCHLIGHT_GITHUB_TOKEN=<the token>` before starting it instead.",

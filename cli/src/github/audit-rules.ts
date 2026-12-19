@@ -215,7 +215,7 @@ function featureCheck(repo: RepoData, id: string, title: string, severity: Sever
 	if (status === undefined) {
 		return check(id, "secrets", title, "unavailable", severity, repo.private ? `GitHub does not offer ${name.toLowerCase()} for this private repository: it needs GitHub Secret Protection.` : `GitHub does not offer ${name.toLowerCase()} for this repository.`, why);
 	}
-	if (status !== "disabled") return check(id, "secrets", title, "unknown", severity, `GitHub said "${status.slice(0, 40)}", which Porchlight does not recognise.`, why);
+	if (status !== "disabled") return check(id, "secrets", title, "unknown", severity, `GitHub said "${status.slice(0, 40)}", which Porchlight does not recognize.`, why);
 	return check(id, "secrets", title, "failed", severity, `${name} is off.`, why, { fix: [`${SETTINGS}, then ${where}, and turn it on.`] });
 }
 
@@ -283,7 +283,7 @@ function actionsChecks(repo: RepoData): GhCheck[] {
 					? check("actions-token", "actions", tokenTitle, "failed", "medium", "Every workflow's token can write to the repository unless the workflow says otherwise.", tokenWhy, {
 							fix: [`${where}, choose "Read repository contents and packages permissions"; give a workflow that needs more its own \`permissions:\` block.`],
 						})
-					: check("actions-token", "actions", tokenTitle, "unknown", "medium", "GitHub's answer was not one Porchlight recognises.", tokenWhy),
+					: check("actions-token", "actions", tokenTitle, "unknown", "medium", "GitHub's answer was not one Porchlight recognizes.", tokenWhy),
 		);
 		out.push(
 			canApprove
@@ -302,7 +302,7 @@ function actionsChecks(repo: RepoData): GhCheck[] {
 					fix: [`${SETTINGS}, then Actions, then General, under "Approval for running fork pull request workflows from contributors", choose "Require approval for first-time contributors".`],
 				}),
 			);
-		} else out.push(check("fork-approval", "actions", forkTitle, "unknown", "low", "GitHub's answer was not one Porchlight recognises.", forkWhy));
+		} else out.push(check("fork-approval", "actions", forkTitle, "unknown", "low", "GitHub's answer was not one Porchlight recognizes.", forkWhy));
 	}
 	return out;
 }

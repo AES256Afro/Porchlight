@@ -61,7 +61,7 @@ export async function auditGithub(options: GithubAuditOptions): Promise<GhReport
 
 	const notCovered: string[] = [
 		"Branches other than the default branch, tags and their protection, and environments with their protection rules.",
-		"An organisation's own settings, members, two-factor rule and the rulesets it keeps: they are read only as they apply to each repository's default branch.",
+		"An organization's own settings, members, two-factor rule and the rulesets it keeps: they are read only as they apply to each repository's default branch.",
 		"Actions secrets and variables, which actions may run, and self-hosted runners.",
 		"GitHub Apps, OAuth apps and personal access tokens with access to your repositories.",
 		"Code scanning alerts.",

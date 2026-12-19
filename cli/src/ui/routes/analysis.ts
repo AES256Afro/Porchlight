@@ -65,10 +65,10 @@ export function createAnalysis(ctx: ServerContext) {
 	}
 
 	async function start({ res, body }: Call): Promise<void> {
-		if (ctx.scanStatus().state === "running") throw new HttpError(409, "A scan is running. Analyse when it has finished.");
+		if (ctx.scanStatus().state === "running") throw new HttpError(409, "A scan is running. Analyze when it has finished.");
 		const fields = bodyObject(body);
 		const limit = fields.limit ?? DEFAULT_ANALYSE;
-		if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > MAX_ANALYSE) throw new HttpError(400, `Choose how many to analyse, from 1 to ${MAX_ANALYSE}`);
+		if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > MAX_ANALYSE) throw new HttpError(400, `Choose how many to analyze, from 1 to ${MAX_ANALYSE}`);
 		const severities = fields.severities ?? ["critical", "high"];
 		if (!Array.isArray(severities) || severities.length === 0 || !severities.every((severity) => SEVERITIES.includes(severity as Severity))) {
 			throw new HttpError(400, "Severities must be some of: critical, high, medium, low");
@@ -122,7 +122,7 @@ export function createAnalysis(ctx: ServerContext) {
 			queue = unitsOf(report)
 				.filter((unit) => !stored.items[unit.key] && severities.includes(unit.severity))
 				.slice(0, limit);
-			if (queue.length === 0) throw new HttpError(409, "Nothing is waiting to be analysed at those severities");
+			if (queue.length === 0) throw new HttpError(409, "Nothing is waiting to be analyzed at those severities");
 		} catch (err) {
 			analysing = earlier;
 			stopAnalysis = null;

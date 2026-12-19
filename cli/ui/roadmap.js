@@ -85,7 +85,7 @@ export async function renderRoadmap(view, route) {
 						`roadmap\n${report.scannedAt}`,
 						"/assist/roadmap",
 						assistant,
-						{ start: "Summarise", busy: "Summarising…", again: "Summarise again", note: "This covers the whole roadmap, whatever the filters show." },
+						{ start: "Summarize", busy: "Summarizing…", again: "Summarize again", note: "This covers the whole roadmap, whatever the filters show." },
 						() => ({}),
 					)
 				: null;

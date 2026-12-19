@@ -173,7 +173,7 @@ const DATA_ENTRIES: Record<string, string> = {
 	"repo-scan.json.bak": "a copy of an earlier report",
 	history: "kept scans",
 	"finding-notes.json": "your statuses and notes",
-	"repo-analysis.json": "a model's judgements",
+	"repo-analysis.json": "a model's judgments",
 	"repo-mural.json": "the export mural",
 	"history-scans": "reused history scans",
 	"ui-settings.json": "the page's look",

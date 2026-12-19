@@ -99,7 +99,7 @@ export async function renderCloudflare(view, route) {
 					h(
 						"p",
 						{ class: "sub" },
-						"Checks every domain in your Cloudflare account against built-in rules: SSL/TLS, DNS and email records, the firewall, and who can change the account. It only reads. The rules need no model; one can analyse the result if you ask.",
+						"Checks every domain in your Cloudflare account against built-in rules: SSL/TLS, DNS and email records, the firewall, and who can change the account. It only reads. The rules need no model; one can analyze the result if you ask.",
 					),
 				),
 			),
@@ -759,7 +759,7 @@ export async function renderCloudflare(view, route) {
 			return h("div", { class: "card full" }, h("h2", null, "Analysis by a model"), h("p", { class: "sub" }, ...stepNodes("Optional. Choose a model in Settings → Model to have it read this audit and suggest what to fix first. The rules above need none.")));
 		}
 		const where = assistant.hosted ? `${assistant.model}, through its provider's API (${assistant.host}): what this page shows goes ${OUTSIDE}` : `${assistant.model} at ${assistant.host}`;
-		const action = assistAction(`cloudflare ${report.checkedAt}`, "/assist/cloudflare", assistant, { start: "Analyse with the model", busy: "Analysing…", again: "Analyse again", note: "Advice only: it changes no check, severity or fix above." }, () => ({}));
+		const action = assistAction(`cloudflare ${report.checkedAt}`, "/assist/cloudflare", assistant, { start: "Analyze with the model", busy: "Analyzing…", again: "Analyze again", note: "Advice only: it changes no check, severity or fix above." }, () => ({}));
 		return h(
 			"div",
 			{ class: "card full" },

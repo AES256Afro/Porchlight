@@ -161,7 +161,7 @@ function plan(report: ScanReport): Planned<Finding>[] {
 /** The steps that repair each workflow risk, by rule (workflows.ts), in the words a reader acts on. */
 const WORKFLOW_STEPS: Record<string, string> = {
 	"workflow-pr-target-checkout":
-		"Do not check out the pull request's code in a `pull_request_target` workflow. Use `pull_request` for anything that builds or tests the pull request, which runs without the repository's secrets; keep `pull_request_target` for labelling and commenting only.",
+		"Do not check out the pull request's code in a `pull_request_target` workflow. Use `pull_request` for anything that builds or tests the pull request, which runs without the repository's secrets; keep `pull_request_target` for labeling and commenting only.",
 	"workflow-script-injection":
 		"Pass the event's text to the step through an environment variable (`env: TITLE: ${{ github.event.pull_request.title }}`) and use `\"$TITLE\"` in the script, so the shell treats it as text and never as a command.",
 	"workflow-unpinned-action":
@@ -369,7 +369,7 @@ function privateReviewAction(findings: Finding[], kind: "network" | "metadata" |
 					]
 				: kind === "metadata"
 					? [
-							"A maintainer's address in package metadata, a licence or an authors file is usually published on purpose.",
+							"A maintainer's address in package metadata, a license or an authors file is usually published on purpose.",
 							"Check that each one is meant to be public. If one is a personal address, use a role address or the forge's no-reply address instead.",
 						]
 					: [

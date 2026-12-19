@@ -112,7 +112,7 @@ export const MODEL_CHOICES = [
 		help: "DeepSeek's API, with a key from platform.deepseek.com.",
 		placeholder: "deepseek-chat",
 	},
-	{ id: "off", name: "No model", group: "off", provider: null, url: "", key: "none", help: "Explain, Summarise, Ask and Deeper analysis are hidden.", placeholder: "" },
+	{ id: "off", name: "No model", group: "off", provider: null, url: "", key: "none", help: "Explain, Summarize, Ask and Deeper analysis are hidden.", placeholder: "" },
 ];
 
 /** @param {unknown} id */

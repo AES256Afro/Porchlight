@@ -96,10 +96,10 @@ offline: nothing is sent anywhere. It holds names, versions and package URLs, ne
 this computer. A repository that could not be read is named in metadata.properties, and the
 command then exits 1.
 
-Beside each package it notes, as advice and never as a finding: a licence to review
+Beside each package it notes, as advice and never as a finding: a license to review
 (porchlight:licence-risk: copyleft, network copyleft, source-available, non-commercial or not
-recognised), a name one letter from a popular package's (porchlight:advice), and, on the repository,
-its licence counts and dependency confusion read from its own .npmrc, package-lock.json and
+recognized), a name one letter from a popular package's (porchlight:advice), and, on the repository,
+its license counts and dependency confusion read from its own .npmrc, package-lock.json and
 requirements files. Nothing is looked up. The advice is also printed on the error stream; it never
 changes the exit code.
 
@@ -215,7 +215,7 @@ permission it lacks makes those checks "Could not check", never passed.`,
   --host <address>       Address to listen on (default: 127.0.0.1). Any other address needs
                          PORCHLIGHT_UI_KEY, a key of 32 or more characters
   --report <file>        Scan report to show and update (default: repo-scan.json in the data folder).
-                         Its history, notes and judgements are kept beside it
+                         Its history, notes and judgments are kept beside it
   --data <dir>           Where settings, keys, tokens and fetched repositories are kept
                          (default: ~/.porchlight). Ones an earlier version kept beside the report
                          are moved here
@@ -269,7 +269,7 @@ Cloudflare and keys to revoke with each provider.
 
   --yes                  Remove what is listed. Without it nothing is removed
   --data <dir>           The data folder, when not ~/.porchlight
-  --report <file>        Also remove a report kept elsewhere, and its history, notes and judgements`,
+  --report <file>        Also remove a report kept elsewhere, and its history, notes and judgments`,
 	},
 	{
 		command: "status",

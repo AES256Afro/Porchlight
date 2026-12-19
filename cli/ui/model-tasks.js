@@ -54,7 +54,7 @@ export function modelTasksSection() {
 		h(
 			"p",
 			{ class: "sub" },
-			"Explain, Summarise and Ask use the model chosen above. Deeper analysis, murals and investigations can each use another model you have set up, such as a small local one for quick answers and a larger one for analysis. Each page says which model it sends to, and what goes outside your machines, before anything is sent.",
+			"Explain, Summarize and Ask use the model chosen above. Deeper analysis, murals and investigations can each use another model you have set up, such as a small local one for quick answers and a larger one for analysis. Each page says which model it sends to, and what goes outside your machines, before anything is sent.",
 		),
 		body,
 	);

@@ -56,7 +56,7 @@ export function createScanning(ctx: ServerContext, github: GithubConfig, after: 
 		if (status.state === "running") throw new HttpError(409, "A scan is already running");
 		// A repository half fetched is not one to scan.
 		if (ctx.fetchStatus().state === "running") throw new HttpError(409, "Repositories are still being fetched from GitHub. Scan when that has finished.");
-		if (ctx.analysisStatus().state === "running") throw new HttpError(409, "The model is still analysing the last scan. Stop that first, or wait for it to finish.");
+		if (ctx.analysisStatus().state === "running") throw new HttpError(409, "The model is still analyzing the last scan. Stop that first, or wait for it to finish.");
 	}
 
 	/**
