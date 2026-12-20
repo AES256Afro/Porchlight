@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>How Porchlight works</title>
+		<meta
+			name="description"
+			content="Interactive guide to Porchlight: why use it, six steps on its real pages with Next for presenting, and five tasks that drive a working copy of the page."
+		/>
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<script src="/guide/theme.js"></script>
+		<link rel="stylesheet" href="/guide/theme.css" />
+		<link rel="stylesheet" href="/guide/guide.css" />
+		<script src="/guide/guide.js" defer></script>
+	</head>
+	<body>
+		<button id="theme-toggle" type="button" hidden aria-label="Switch between light and dark mode">
+			<svg class="moon" viewBox="0 0 24 24" aria-hidden="true">
+				<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+			</svg>
+			<svg class="sun" viewBox="0 0 24 24" aria-hidden="true">
+				<circle cx="12" cy="12" r="4" />
+				<path
+					d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
+				/>
+			</svg>
+		</button>
+
+		<section class="band hero sea">
+			<div class="wrap">
+				<div class="text">
+					<p class="kicker">
+						Web page, command line, Mac app and container · runs on your own computer · source on
+						GitHub
+					</p>
+					<h1>This is Porchlight</h1>
+					<p class="lede">
+						A security inspection tool for one person's or one team's own things: the git
+						repositories under a folder, the domains they own, their Cloudflare account, and the
+						computer it runs on.
+					</p>
+					<p class="lede">
+						It ranks what it finds and turns it into a repair plan, in order. A language model is
+						optional: it explains and analyzes, and nothing it writes changes a finding, a count or
+						the plan.
+					</p>
+				</div>
+				<figure>
+					<img
+						class="shot"
+						src="/guide/shots/overview.jpg"
+						width="1600"
+						height="1111"
+						alt="Overview: 11 credentials that look live, listed first, then At a glance with Check everything and one card each for your code (154 findings), your domains (7), Cloudflare (34 findings) and this Mac (23 findings)."
+					/>
+					<figcaption class="caption">
+						Porchlight 0.12.0 on the demo's sample results: made-up repositories, domains,
+						Cloudflare account, computer and model.
+					</figcaption>
+				</figure>
+			</div>
+		</section>
+
+		<section class="band" id="why">
+			<div class="wrap">
+				<h2>Why use it</h2>
+				<p class="intro">
+					A key committed two years ago is still in git history. An advisory against a dependency is
+					published after the code ships. A DNS record keeps pointing at a storage bucket nobody
+					owns any more. Each of these needs a different tool with different output, and none of
+					them says what to fix first.
+				</p>
+				<div class="reasons">
+					<div>
+						<b>1</b>
+						<h3>What to fix first</h3>
+						<p>
+							The Roadmap turns 154 findings into 106 actions in four phases. One upgrade can clear
+							several advisories: the version it names is the lowest that clears every advisory
+							against the package.
+						</p>
+					</div>
+					<div>
+						<b>2</b>
+						<h3>Your data stays yours</h3>
+						<p>
+							Scans run on your computer, and results are kept readable only by you. A report never
+							carries a secret's value. Each page says what it sends and where, before it sends it.
+						</p>
+					</div>
+					<div>
+						<b>3</b>
+						<h3>Says what it did not check</h3>
+						<p>
+							An incomplete scan lists what it left out. A check that could not run is shown as
+							"Could not check", never as passed, and a finding counts as fixed only where the next
+							scan looked again.
+						</p>
+					</div>
+				</div>
+				<div class="vs">
+					<div>
+						<p class="kicker">Without it</p>
+						<ul class="plain">
+							<li>
+								Run gitleaks and osv-scanner in each repository and merge their output by hand
+							</li>
+							<li>Check each domain's DNS, certificates and headers with separate tools</li>
+							<li>Click through every Cloudflare zone's settings and the account's API tokens</li>
+							<li>Keep your own record of what was fixed since last time</li>
+						</ul>
+					</div>
+					<div>
+						<p class="kicker">With it</p>
+						<pre
+							class="term"
+						>porchlight ui --root ~/Projects   <span class="c"># the page at http://127.0.0.1:4747</span>
+porchlight repos scan ~/Projects --fail-on high</pre>
+						<p>
+							One page for code, domains, Cloudflare and this computer, with a repair plan and a
+							history of what changed.
+						</p>
+					</div>
+				</div>
+				<h3 class="who-h">Who it is for</h3>
+				<div class="who">
+					<p>
+						<b>Developers with many repositories</b>Secrets in history, vulnerable packages and
+						risky GitHub Actions workflows, across every project at once.
+					</p>
+					<p>
+						<b>People who run their own sites</b>A daily watch on the domains they own, and an audit
+						of their Cloudflare account.
+					</p>
+					<p>
+						<b>Security reviewers</b>Findings with the evidence, a repair plan, and exports for an
+						issue tracker or a report.
+					</p>
+					<p>
+						<b>Managers</b>A printable roadmap with counts by phase, and an optional one-page mural.
+					</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="band sea" id="how">
+			<div class="wrap">
+				<div class="row between">
+					<h2>How it works</h2>
+					<p class="muted narrow">
+						Six steps, from a folder of projects to a repair plan. Click a stop or a number, or use
+						Next (or the ← → keys) to walk through each page.
+					</p>
+				</div>
+				<div class="mapwrap">
+					<svg viewBox="0 0 1200 330" preserveAspectRatio="none" aria-hidden="true">
+						<path
+							class="contour"
+							d="M0 300 C150 250 260 320 420 270 S680 190 840 245 S1060 310 1200 260"
+						/>
+						<path
+							class="contour faint"
+							d="M0 275 C160 225 270 295 430 245 S690 165 850 220 S1070 285 1200 235"
+						/>
+						<path
+							class="route"
+							d="M90 150 C170 80 250 80 300 140 S420 210 500 150 S610 70 690 130 S820 210 900 150 S1030 70 1110 130"
+						/>
+					</svg>
+					<div id="stops"></div>
+				</div>
+				<div class="chips" id="chips"></div>
+			</div>
+		</section>
+		<section class="band stage-band">
+			<div class="wrap stage">
+				<div class="view">
+					<div class="tabs" role="tablist" aria-label="Pages for this step" id="subtabs"></div>
+					<div id="screen"></div>
+					<p class="caption" id="screencap"></p>
+				</div>
+				<div class="info" aria-live="polite">
+					<p class="step" id="steplabel"></p>
+					<h3 id="steptitle" class="steptitle"></h3>
+					<p id="steptext" class="steptext"></p>
+					<h4 class="kicker">On this page</h4>
+					<ol class="parts" id="parts"></ol>
+					<div class="row">
+						<button type="button" class="btn small" id="cmdtoggle" aria-pressed="false">
+							Show the command line
+						</button>
+						<a id="openlink" href="/">Open this page in the demo</a>
+					</div>
+					<pre class="term" id="cmd" hidden></pre>
+					<div class="row nav">
+						<button type="button" class="btn" id="prev">Previous</button>
+						<button type="button" class="btn primary" id="next">Next</button>
+					</div>
+				</div>
+			</div>
+		</section>
+
+		<section class="band sea" id="tasks">
+			<div class="wrap">
+				<h2>What do you want to do?</h2>
+				<p class="muted wide-p">
+					Pick a task. The page below works through it step by step, and you can click anything in
+					it. Every page is open from any task; these are starting points.
+				</p>
+				<div class="taskbar" id="taskbar"></div>
+			</div>
+		</section>
+		<section class="band stage-band">
+			<div class="wrap taskgrid">
+				<div class="side">
+					<ol class="steps" id="steps"></ol>
+					<div class="row nav">
+						<button type="button" class="btn small" id="tprev">Previous</button>
+						<button type="button" class="btn small primary" id="tnext">Next step</button>
+						<button type="button" class="btn small" id="tcmd" aria-pressed="false">
+							Command line
+						</button>
+					</div>
+				</div>
+				<div class="main">
+					<div class="win" id="win"></div>
+					<p class="caption">
+						A working copy of Porchlight's page: the sidebar, buttons, filters and rows respond.
+						Numbers are the demo's own for its sample results; lists show the first rows. The full
+						page runs in your browser at <a href="/">porchlight.getnerp.com</a>; choose Show sample
+						results there.
+					</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="band sea">
+			<div class="wrap">
+				<h2>What it writes</h2>
+				<p>
+					Exports carry Porchlight's version, the kind of scan and its time in UTC. Every value is
+					escaped for its format, and none carries a secret's value.
+				</p>
+				<div class="tablewrap">
+					<table class="stack">
+						<thead>
+							<tr>
+								<th>File</th>
+								<th>What it holds</th>
+								<th>Who can see it</th>
+								<th>Here</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>Repair roadmap (.md, .html, .csv, .json)</td>
+								<td>Actions in four phases, each with where, what it clears and how</td>
+								<td class="y">Anyone you would show the findings to</td>
+								<td>Step 3 above</td>
+							</tr>
+							<tr>
+								<td>Findings with suggested fixes</td>
+								<td>Every finding, most severe first, with the repair that clears it</td>
+								<td class="y">The same: paths and package names, no secret values</td>
+								<td>Findings, Export</td>
+							</tr>
+							<tr>
+								<td>Scan report (.md, .json, SARIF)</td>
+								<td>The full scan from the command line, for CI or code scanning</td>
+								<td class="y">Your team</td>
+								<td><code>repos scan --format sarif</code></td>
+							</tr>
+							<tr>
+								<td>Software bill of materials (CycloneDX)</td>
+								<td>Every package the repositories use</td>
+								<td class="y">Anyone</td>
+								<td>Findings, SBOM</td>
+							</tr>
+							<tr>
+								<td>Cloudflare audit and investigation exports</td>
+								<td>Findings per zone; an investigation's steps and evidence</td>
+								<td class="n">Internal: names your zones, hosts and settings</td>
+								<td>Cloudflare, Investigate</td>
+							</tr>
+							<tr>
+								<td>Data folder <code>~/.porchlight</code></td>
+								<td>Reports, history, your notes, settings and keys</td>
+								<td class="n">Only you: every file is mode 0600</td>
+								<td>On your computer</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</div>
+		</section>
+
+		<section class="band">
+			<div class="wrap">
+				<h2>Supported and not supported</h2>
+				<div class="cancan">
+					<ul class="can">
+						<li>
+							Scan every git repository under a folder (3 levels by default, up to 6), every commit
+							on every branch
+						</li>
+						<li>
+							Find packages with published advisories in lockfiles, and risky GitHub Actions
+							workflows
+						</li>
+						<li>
+							Count private data per file (contact details, ID numbers, data dumps) without keeping
+							a value
+						</li>
+						<li>
+							Watch domains you have proven you own, every day, from a monitor in your own
+							Cloudflare account
+						</li>
+						<li>
+							Audit a Cloudflare account, and make 11 kinds of change to it, each only after you
+							approve the exact request
+						</li>
+						<li>
+							Check macOS in five areas, and credentials in files and installed packages on Linux
+						</li>
+						<li>
+							Run before a commit (<code>porchlight hook</code>) or on a schedule (<code
+								>porchlight schedule print</code
+							>)
+						</li>
+					</ul>
+					<ul class="cant">
+						<li>Run on Windows: planned, not yet supported</li>
+						<li>Scan a domain without its ownership record: no request is made about it</li>
+						<li>
+							Probe a site: one GET / per host, no redirects followed, no port scan, no guessed
+							paths (an investigation you approve step by step is the one exception)
+						</li>
+						<li>Show a secret's value: gitleaks always runs with <code>--redact</code></li>
+						<li>
+							Let a model change anything: its words sit beside a finding, labeled as generated
+						</li>
+					</ul>
+				</div>
+			</div>
+		</section>
+
+		<section class="band sea">
+			<div class="wrap ways">
+				<pre class="term"><span class="c"># macOS or Linux, with Homebrew</span>
+brew install node gitleaks osv-scanner
+git clone https://github.com/AES256Afro/Porchlight.git
+cd Porchlight
+npm install -g ./cli              <span class="c"># no dependencies to download</span>
+porchlight ui --root ~/Projects   <span class="c"># open the link it prints</span></pre>
+				<div>
+					<h2>Build and run</h2>
+					<p>
+						Source and README:
+						<a href="https://github.com/AES256Afro/Porchlight">github.com/AES256Afro/Porchlight</a>.
+						On a Mac with Apple silicon, the app is a DMG on
+						<a href="https://github.com/AES256Afro/Porchlight/releases/latest">the latest release</a
+						>.
+					</p>
+					<p>
+						Try it without installing: <a href="/">the page in your browser</a>, with made-up data.
+						Choose Show sample results to fill the pages that need an account, a computer check or a
+						model.
+					</p>
+					<p>
+						<code>porchlight doctor</code> lists anything missing and the command that installs it.
+						The domain monitor is optional and is deployed to your own Cloudflare account from
+						<code>monitor/</code>.
+					</p>
+				</div>
+			</div>
+		</section>
+
+		<footer class="band">
+			<div class="wrap">
+				Porchlight by AES256Afro. Pictures and numbers come from Porchlight 0.12.0 on the demo's
+				sample results: made-up repositories, domains, Cloudflare account, computer and model.
+				<a href="https://getnerp.com/">All demos</a>
+			</div>
+		</footer>
+	</body>
+</html>

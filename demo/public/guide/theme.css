@@ -1,0 +1,53 @@
+/* The visitor's choice from the toggle; without one, color-scheme: light dark follows the system. */
+:root[data-theme="light"] {
+	color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+	color-scheme: dark;
+}
+
+#theme-toggle {
+	position: absolute;
+	top: 12px;
+	right: max(12px, env(safe-area-inset-right, 0px));
+	z-index: 10;
+	width: 44px;
+	height: 44px;
+	display: grid;
+	place-items: center;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+}
+
+#theme-toggle[hidden] {
+	display: none;
+}
+
+#theme-toggle:hover {
+	background: rgb(127 127 127 / 0.18);
+}
+
+#theme-toggle:focus-visible {
+	outline: 3px solid #00a862;
+	outline-offset: 2px;
+}
+
+#theme-toggle svg {
+	width: 20px;
+	height: 20px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+#theme-toggle[data-mode="dark"] .moon,
+#theme-toggle[data-mode="light"] .sun {
+	display: none;
+}
