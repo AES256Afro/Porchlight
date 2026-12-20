@@ -22,7 +22,7 @@ export interface CfExportFile {
 
 const STATUS_WORDS = { passed: "Passed", failed: "Problem", unknown: "Could not check", unavailable: "Not on this plan" };
 const SEVERITY_WORDS = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
-const AREA_WORDS = { tls: "SSL/TLS", dns: "DNS", email: "Email", firewall: "Firewall and bots", ownership: "Proof of ownership", account: "Account" };
+const AREA_WORDS = { tls: "SSL/TLS", dns: "DNS", email: "Email", firewall: "Firewall and bots", rules: "Rules and redirects", workers: "Workers", ownership: "Proof of ownership", account: "Account" };
 
 /** A report narrowed to one zone, which then says so. Account checks are left out of a one-zone export. */
 export function forZone(report: CfReport, zoneId: string | null): { report: CfReport; partial: string | null } {
@@ -46,7 +46,7 @@ function sections(report: CfReport): { title: string; plan?: string; checks: CfC
 	return [
 		...report.zones.map((zone) => ({ title: zone.name, plan: planLine(zone), checks: zone.checks })),
 		...report.accounts.map((account) => ({ title: `Account: ${account.name}`, checks: account.checks })),
-		...(report.userChecks.length > 0 ? [{ title: "Your user", checks: report.userChecks }] : []),
+		...(report.userChecks.length > 0 ? [{ title: "The audit token and your user", checks: report.userChecks }] : []),
 	];
 }
 

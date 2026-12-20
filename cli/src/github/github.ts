@@ -62,6 +62,7 @@ export const REPO_READS = {
 	vulnerabilityAlerts: "/vulnerability-alerts",
 	dependabotAlerts: "/dependabot/alerts",
 	secretAlerts: "/secret-scanning/alerts",
+	codeScanningAlerts: "/code-scanning/alerts",
 	actions: "/actions/permissions",
 	workflow: "/actions/permissions/workflow",
 	forkApproval: "/actions/permissions/fork-pr-contributor-approval",
@@ -76,6 +77,33 @@ const BRANCH_PATTERN = /^[A-Za-z0-9._/-]{1,200}$/;
 const QUERY_VALUE = /^[A-Za-z0-9_,-]{1,60}$/;
 /** A cursor GitHub hands back for the next page of a list (`after`): base64-like, never anything else. */
 const CURSOR = /^[A-Za-z0-9+/=_-]{1,200}$/;
+
+/** Query keys a next-page link may carry: paging, and the audit's own filters, which it sent itself. */
+const NEXT_KEYS = new Set(["page", "per_page", "after", "before", "state", "hide_secret", "sort", "direction", "affiliation"]);
+
+/**
+ * The next page of a list from GitHub's `Link` header, as an address built here again: only the same
+ * path on api.github.com, only known query keys, each value of the shape `auditAddress` accepts.
+ * `refused` when there is a next page that does not meet that, so the list is said to be cut short
+ * rather than read as whole; null when there is no next page.
+ */
+export function nextAddress(current: URL, link: string | null): URL | "refused" | null {
+	const href = /<([^>]+)>\s*;\s*rel="next"/.exec(link ?? "")?.[1];
+	if (!href) return null;
+	let given: URL;
+	try {
+		given = new URL(href);
+	} catch {
+		return "refused";
+	}
+	if (given.origin !== API || given.pathname !== current.pathname || given.username !== "" || given.password !== "" || given.hash !== "") return "refused";
+	const next = new URL(`${API}${current.pathname}`);
+	for (const [key, value] of given.searchParams) {
+		if (!NEXT_KEYS.has(key) || !(key === "after" || key === "before" ? CURSOR : QUERY_VALUE).test(value)) return "refused";
+		next.searchParams.set(key, value);
+	}
+	return next.origin === API && next.pathname === current.pathname ? next : "refused";
+}
 
 /** Whether a branch name, as GitHub gave it, may go into an address: no `..`, no empty or hidden part. */
 export function validBranch(branch: string): boolean {

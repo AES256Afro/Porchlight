@@ -9,7 +9,7 @@
  */
 import type { Severity } from "../repos/types.ts";
 
-export const GH_AREAS = ["branches", "secrets", "dependencies", "actions", "access"] as const;
+export const GH_AREAS = ["branches", "secrets", "dependencies", "code", "actions", "access"] as const;
 export type GhArea = (typeof GH_AREAS)[number];
 
 /**

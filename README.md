@@ -767,14 +767,16 @@ It only reads. Fetching needs only **Contents: Read-only**; the audit needs thes
 | Administration | `repo` | Classic branch protection, whether secret scanning, push protection and Dependabot alerts are on, the Actions settings, deploy keys |
 | Secret scanning alerts | `security_events` (or `repo`) | Open secret-scanning alerts, by type |
 | Dependabot alerts | `security_events` (or `repo`) | Open Dependabot alerts, by severity |
+| Code scanning alerts | `security_events` (or `repo`) | Open code-scanning alerts, by severity and rule; never the code, path or message |
 | Webhooks | `read:repo_hook` | Webhooks' addresses, of which only the host is kept |
 
 What to know:
 
 - A permission the token lacks makes the checks that need it **Could not check**, naming the permission and the classic scope; never passed. The page lists which permissions the last audit found answered and which refused.
 - A feature GitHub does not offer the repository (branch protection on a private repository on the Free plan, secret scanning on a private one without GitHub Secret Protection) is **Not available**, never a problem.
+- A feature that is turned off (GitHub answers "Dependabot alerts are disabled", "Code scanning is not enabled") is read as off, not as a permission the token lacks. Lists follow GitHub's own link to the next page, page number or cursor, and only on the same address; a next page Porchlight would not follow makes the count "at least".
 - GitHub's rate limit is waited out when it asks for a minute or less, twice at most; past that, what it stopped says Could not check and the audit says the limit was reached.
-- Not audited, and listed under **Not covered**: archived repositories, ones you can read but not administer, more than 100, branches other than the default, an organization's own settings, Actions secrets and runners, apps and tokens with access, and code scanning alerts.
+- Not audited, and listed under **Not covered**: archived repositories, ones you can read but not administer, more than 100, branches other than the default, an organization's own settings, Actions secrets and runners, and apps and tokens with access.
 - The audit is kept in `github-audit.json` in the data folder, readable only by you. Exports (Markdown, CSV, JSON) escape everything for their format. The token is sent only to `api.github.com`, as a header, and never to the page, a log, a report, an export or a model.
 
 ## Export a repair roadmap
@@ -999,7 +1001,7 @@ porchlight cloudflare audit        # add --json for JSON, --no-lookups to skip D
 
 `--fail-on <severity>` makes it exit 2 when a failed check is at or above that severity, and 1 when a check could not be made.
 
-1. Make an API token at Cloudflare → My Profile → API Tokens with **Read** permissions only. **Settings → Cloudflare** opens Cloudflare's "Create token" page with most of them ticked, and lists them all: Zone Read, Zone Settings Read, DNS Read, SSL and Certificates Read, Zone WAF Read, Bot Management Read (zone); Account Settings Read, Account API Tokens Read (account); API Tokens Read (user).
+1. Make an API token at Cloudflare → My Profile → API Tokens with **Read** permissions only. **Settings → Cloudflare** opens Cloudflare's "Create token" page with most of them ticked, and lists them all: Zone Read, Zone Settings Read, DNS Read, SSL and Certificates Read, Zone WAF Read, Bot Management Read, Single Redirect Read, Workers Routes Read (zone); Account Settings Read, Account API Tokens Read, Workers Scripts Read (account); API Tokens Read (user).
 2. Paste it in Settings → Cloudflare. Porchlight checks it with Cloudflare and keeps it in `cloudflare-settings.json` in the data folder, readable only by you. In a terminal or as a service, set `PORCHLIGHT_CLOUDFLARE_TOKEN` instead (in BoxPilot: Apps → Porchlight → Settings → Cloudflare API token). As a service the audit only reads: a change can be approved only on the page of a computer that runs Porchlight itself.
 3. Choose **Audit your account**.
 
@@ -1010,8 +1012,11 @@ Each domain is listed with its plan and its findings, worst first, each with why
 | SSL/TLS | Encryption mode (Full (strict)), Always Use HTTPS, minimum TLS 1.2, TLS 1.3, HSTS, Automatic HTTPS Rewrites, Universal SSL, certificate expiry, authenticated origin pulls |
 | DNS | DNSSEC, CAA records, DNS-only records that publish the address of a proxied server, internal addresses in public DNS, CNAME records pointing at names that no longer exist |
 | Email | SPF, DKIM and DMARC, and each DKIM key's strength (an RSA key under 2048 bits, test mode `t=y`, a key that cannot be read) from the records already read. Keys behind a CNAME are published by the mail provider and not looked up |
-| Firewall and bots | WAF managed rules, OWASP Core, Under Attack mode, Browser Integrity Check, Bot Fight Mode or Super Bot Fight Mode |
+| Firewall and bots | WAF managed rules, OWASP Core, Under Attack mode, Browser Integrity Check, Bot Fight Mode or Super Bot Fight Mode, the AI crawler block, AI Labyrinth, a managed robots.txt, and custom skip rules that turn bot or security protections off for a whole host |
+| Rules and redirects | Each redirect rule and where it sends visitors; one that sends them to plain http |
+| Workers | Each Worker and how it is reached (custom domains, routes, workers.dev); one on its own domain that also answers on workers.dev, a domain or route pointing at a Worker that is not in the account, a Worker with no way in. Never a Worker's code, settings or secrets |
 | Account | Members without two-factor authentication, Super Administrators, API tokens that can change everything from anywhere with no end date, unused tokens |
+| The audit token | That it is active, its end date (none: low; 14 days or less: medium; 3 or less: high), and that it holds no Edit or Write permission (one beyond what Porchlight's approved changes use: critical) |
 
 How it is kept safe:
 
@@ -1024,7 +1029,7 @@ How it is kept safe:
 - Members are shown by a masked email (`a…@example.com`). The audit is kept in `cloudflare-audit.json`, readable only by you. Exports (Markdown, HTML, CSV, JSON) escape everything for their format.
 - **Analysis by a model** is optional. It reads the audit as the page shows it, never the token, members or token names, and changes no check. It is kept as a discussion, so you can ask follow-up questions until a newer audit replaces the one it read.
 
-Not covered: the Global API Key and how members sign in, your own firewall rules, Workers, Pages, R2, Zero Trust and Tunnel, your origin servers themselves, and your registrar's settings.
+Not covered: the Global API Key and how members sign in, your own firewall rules other than skip and redirect rules, Workers' code, settings and secrets, Pages, R2, Zero Trust and Tunnel, your origin servers themselves, and your registrar's settings.
 
 ## Monitor domains
 

@@ -329,6 +329,66 @@ function cloudflareApi(now: Date) {
 		];
 	};
 
+	// AI crawler settings, custom rules, redirect rules and Worker routes, by zone.
+	const ai: Record<string, Json> = {
+		"11111111111111111111111111111111": { ai_bots_protection: "disabled", crawler_protection: "disabled", is_robots_txt_managed: false },
+		"44444444444444444444444444444444": { ai_bots_protection: "block", crawler_protection: "enabled", is_robots_txt_managed: true },
+	};
+	const customRules: Record<string, Json[]> = {
+		"11111111111111111111111111111111": [
+			{
+				id: "c1",
+				description: "let the uptime checker through",
+				action: "skip",
+				enabled: true,
+				expression: '(http.host eq "status.example.test")',
+				action_parameters: { phases: ["http_request_sbfm"], products: ["bic"] },
+			},
+		],
+		"44444444444444444444444444444444": [
+			{
+				id: "c2",
+				description: "payment webhook",
+				action: "skip",
+				enabled: true,
+				expression: '(http.request.uri.path eq "/webhooks/payments")',
+				action_parameters: { phases: ["http_request_sbfm"] },
+			},
+		],
+	};
+	const redirects: Record<string, Json[]> = {
+		"22222222222222222222222222222222": [
+			{
+				id: "r1",
+				description: "old docs",
+				action: "redirect",
+				enabled: true,
+				expression: '(http.host eq "help.example.com")',
+				action_parameters: { from_value: { status_code: 301, target_url: { value: "http://docs.example.com/" } } },
+			},
+		],
+		"44444444444444444444444444444444": [
+			{
+				id: "r2",
+				description: "www to apex",
+				action: "redirect",
+				enabled: true,
+				expression: '(http.host eq "www.shop.example")',
+				action_parameters: { from_value: { status_code: 301, target_url: { expression: 'concat("https://shop.example", http.request.uri.path)' } } },
+			},
+		],
+	};
+	const routes: Record<string, Json[]> = {
+		"44444444444444444444444444444444": [{ id: "w1", pattern: "shop.example/api/*", script: "shop-api" }],
+	};
+	// Workers: one on a route, one on its own domain that still answers on workers.dev, one with no way
+	// in, and a custom domain left pointing at a Worker that was deleted.
+	const workersDev: Record<string, boolean> = { "shop-api": false, "status-page": true, "old-cron": false };
+	const workerDomains = [
+		{ id: "d1", hostname: "status.example.com", service: "status-page", zone_name: "example.com", environment: "production" },
+		{ id: "d2", hostname: "beta.example.com", service: "beta-site", zone_name: "example.com", environment: "production" },
+	];
+
 	return (url: URL, method: string): Response => {
 		const path = url.pathname.slice("/client/v4".length);
 		// The recording only reads. A change would mean the recorder approved one, which it never does.
@@ -355,6 +415,11 @@ function cloudflareApi(now: Date) {
 		if (path === `/accounts/${ACCOUNT_ID}/members`) return list(members, url);
 		if (path === `/accounts/${ACCOUNT_ID}/tokens`) return list(tokens, url);
 		if (path === "/user/tokens") return list(userTokens, url);
+		if (path === `/accounts/${ACCOUNT_ID}/workers/scripts`) return envelope(Object.keys(workersDev).map((id) => ({ id })));
+		if (path === `/accounts/${ACCOUNT_ID}/workers/domains`) return envelope(workerDomains);
+		if (path === `/accounts/${ACCOUNT_ID}/workers/subdomain`) return envelope({ subdomain: "example-team" });
+		const script = new RegExp(`^/accounts/${ACCOUNT_ID}/workers/scripts/([a-z-]+)/subdomain$`).exec(path);
+		if (script && script[1]! in workersDev) return envelope({ enabled: workersDev[script[1]!], previews_enabled: false });
 		const found = /^\/zones\/([0-9a-f]{32})(\/.*)$/.exec(path);
 		const zone = found ? ZONES.find((candidate) => candidate.id === found[1]) : undefined;
 		if (!found || !zone) return envelope(null, 404);
@@ -384,7 +449,12 @@ function cloudflareApi(now: Date) {
 		if (rest === "/bot_management")
 			return zone.botFightMode === "denied"
 				? envelope(null, 403)
-				: envelope({ fight_mode: zone.botFightMode });
+				: envelope({ fight_mode: zone.botFightMode, ...(ai[zone.id] ?? {}) });
+		if (rest === "/rulesets/phases/http_request_firewall_custom/entrypoint")
+			return customRules[zone.id] ? envelope({ rules: customRules[zone.id] }) : envelope(null, 404);
+		if (rest === "/rulesets/phases/http_request_dynamic_redirect/entrypoint")
+			return redirects[zone.id] ? envelope({ rules: redirects[zone.id] }) : envelope(null, 404);
+		if (rest === "/workers/routes") return envelope(routes[zone.id] ?? []);
 		if (rest === "/origin_tls_client_auth/settings")
 			return envelope({ enabled: zone.settings.tls_client_auth === "on" });
 		return envelope(null, 404);
@@ -461,6 +531,7 @@ interface Repo {
 	vulnerabilityAlerts: boolean;
 	dependabot: [status: number, body: unknown];
 	secrets: [status: number, body: unknown];
+	code: [status: number, body: unknown];
 	workflow: unknown;
 	forkPolicy: string;
 	keys: unknown[];
@@ -484,6 +555,7 @@ const wellSet = (name: string): Repo => ({
 	vulnerabilityAlerts: true,
 	dependabot: [200, []],
 	secrets: [200, []],
+	code: [200, []],
 	workflow: { default_workflow_permissions: "read", can_approve_pull_request_reviews: false },
 	forkPolicy: "first_time_contributors",
 	keys: [],
@@ -538,6 +610,14 @@ const REPOS: Repo[] = [
 				},
 			],
 		],
+		code: [
+			200,
+			[
+				{ number: 1, rule: { id: "js/sql-injection", security_severity_level: "high" } },
+				{ number: 2, rule: { id: "js/path-injection", security_severity_level: "medium" } },
+				{ number: 3, rule: { id: "js/path-injection", security_severity_level: "medium" } },
+			],
+		],
 		dependabot: [
 			200,
 			[
@@ -558,6 +638,7 @@ const REPOS: Repo[] = [
 		],
 		rules: [],
 		secrets: [404, { message: "Secret scanning is disabled on this repository." }],
+		code: [403, { message: "Advanced Security must be enabled for this repository to use code scanning." }],
 	},
 	{ ...wellSet("infra"), hooks: "denied" },
 	wellSet("docs"),
@@ -611,6 +692,8 @@ function githubApi(url: URL): Response {
 			return json(repo.dependabot[1], repo.dependabot[0]);
 		case "/secret-scanning/alerts":
 			return json(repo.secrets[1], repo.secrets[0]);
+		case "/code-scanning/alerts":
+			return json(repo.code[1], repo.code[0]);
 		case "/actions/permissions":
 			return json({ enabled: true, allowed_actions: "all" });
 		case "/actions/permissions/workflow":

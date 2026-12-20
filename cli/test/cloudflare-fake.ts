@@ -55,6 +55,14 @@ export interface FakeOptions {
 	wildcard?: boolean;
 	/** One answer in an unexpected shape: Universal SSL's settings as null, or a DNS record without a name. */
 	malformed?: "universal" | "record";
+	/** Answer HTTP 403 to every Workers read of the account, as for a token without "Workers Scripts Read". */
+	denyWorkers?: boolean;
+	/** The audit token (a user token) holds these permissions instead of "Zone Read". */
+	selfPermissions?: string[];
+	/** The audit token expires this many days from now; without it, never. */
+	selfExpiresInDays?: number;
+	/** free.example lets AI crawlers in: no block, no AI Labyrinth, no managed robots.txt. */
+	aiOpen?: boolean;
 }
 
 export interface Sent {
@@ -153,7 +161,50 @@ export function fakeCloudflare(options: FakeOptions = {}) {
 		},
 		{ id: "55555555555555555555555555555555", name: "old script", status: "active", issued_on: iso(-500), last_used_on: iso(-300), expires_on: iso(30), policies: [{ effect: "allow", resources: { [`com.cloudflare.api.account.zone.${PRO_ZONE}`]: "*" }, permission_groups: [{ name: "DNS Read" }] }] },
 	];
-	const userTokens = [{ id: SELF_TOKEN_ID, name: "Porchlight audit", status: "active", issued_on: iso(-900), policies: [{ effect: "allow", resources: { "com.cloudflare.api.account.zone.*": "*" }, permission_groups: [{ name: "Zone Read" }] }] }];
+	const userTokens = [
+		{
+			id: SELF_TOKEN_ID,
+			name: "Porchlight audit",
+			status: "active",
+			issued_on: iso(-900),
+			last_used_on: iso(-1),
+			policies: [{ effect: "allow", resources: { "com.cloudflare.api.account.zone.*": "*" }, permission_groups: (options.selfPermissions ?? ["Zone Read"]).map((name) => ({ name })) }],
+		},
+	];
+	// Workers: one on its own domain that still answers on workers.dev, one on a route, one with no way in,
+	// and a custom domain and a route left pointing at Workers that are gone.
+	const scripts = [{ id: "site-worker" }, { id: "routed-worker" }, { id: "lonely-worker" }];
+	const workersDev: Record<string, boolean> = { "site-worker": true, "routed-worker": false, "lonely-worker": false };
+	const workerDomains = [
+		{ id: "d1", hostname: "app.free.example", service: "site-worker", zone_name: "free.example", environment: "production" },
+		{ id: "d2", hostname: "old.pro.example", service: "deleted-worker", zone_name: "pro.example", environment: "production" },
+	];
+	const workerRoutes: Record<string, unknown[]> = {
+		[FREE_ZONE]: [
+			{ id: "r1", pattern: "free.example/legacy/*", script: "gone-worker" },
+			{ id: "r2", pattern: "free.example/static/*" },
+		],
+		[PRO_ZONE]: [{ id: "r3", pattern: "pro.example/api/*", script: "routed-worker" }],
+	};
+	// Custom rules: one skip rule for a whole host, and one for a single path, which is fine.
+	const customRules: Record<string, unknown> = {
+		[PRO_ZONE]: {
+			rules: [
+				{ id: "c1", description: `allow partner ${HOSTILE}`, action: "skip", enabled: true, expression: '(http.host eq "api.pro.example")', action_parameters: { phases: ["http_request_sbfm", "http_request_firewall_managed"], products: ["bic"] } },
+				{ id: "c2", description: "webhook", action: "skip", enabled: true, expression: '(http.request.uri.path eq "/hook")', action_parameters: { phases: ["http_request_sbfm"] } },
+				{ id: "c3", description: "block a country", action: "block", enabled: true, expression: '(ip.geoip.country eq "T1")' },
+			],
+		},
+	};
+	const redirectRules: Record<string, unknown> = {
+		[FREE_ZONE]: { rules: [{ id: "x3", description: "www to apex", action: "redirect", enabled: true, expression: '(http.host eq "www.free.example")', action_parameters: { from_value: { status_code: 301, target_url: { expression: 'concat("https://free.example", http.request.uri.path)' } } } }] },
+		[PRO_ZONE]: {
+			rules: [
+				{ id: "x1", description: "old shop", action: "redirect", enabled: true, expression: '(http.host eq "shop.pro.example")', action_parameters: { from_value: { status_code: 301, target_url: { value: "http://store.example.net/" } } } },
+				{ id: "x2", description: "retired", action: "redirect", enabled: false, expression: '(http.host eq "beta.pro.example")', action_parameters: { from_value: { status_code: 302, target_url: { value: "http://pro.example/" } } } },
+			],
+		},
+	};
 	const members = [
 		{ status: "accepted", user: { email: "alex@example.com", two_factor_authentication_enabled: false }, roles: [{ name: "Super Administrator - All Privileges" }] },
 		{ status: "accepted", user: { email: "sam@example.com", two_factor_authentication_enabled: true }, roles: [{ name: "Administrator" }] },
@@ -196,7 +247,7 @@ export function fakeCloudflare(options: FakeOptions = {}) {
 			if (change && options.denySettingWrites && change[2]?.startsWith("settings/")) return envelope(null, 403);
 			return change ? envelope({ id: "66666666666666666666666666666666", ...(body as object) }) : envelope(null, 404);
 		}
-		if (path === "/user/tokens/verify") return options.accountToken ? envelope(null, 401) : envelope({ id: SELF_TOKEN_ID, status: "active" });
+		if (path === "/user/tokens/verify") return options.accountToken ? envelope(null, 401) : envelope({ id: SELF_TOKEN_ID, status: "active", ...(options.selfExpiresInDays === undefined ? {} : { expires_on: iso(options.selfExpiresInDays) }) });
 		if (path === `/accounts/${ACCOUNT_ID}/tokens/verify`) return envelope({ id: SELF_TOKEN_ID, status: "active", expires_on: iso(90) });
 		if (path === "/accounts") return options.denyAccounts ? envelope(null, 403) : list([{ id: ACCOUNT_ID, name: options.accountName ?? "Owner's account" }], url);
 		if (path === "/zones") {
@@ -211,6 +262,15 @@ export function fakeCloudflare(options: FakeOptions = {}) {
 		if (path === `/accounts/${ACCOUNT_ID}/members`) return list(members, url);
 		if (path === `/accounts/${ACCOUNT_ID}/tokens`) return list(tokens, url);
 		if (path === "/user/tokens") return list(userTokens, url);
+		const workers = /^\/accounts\/([0-9a-f]{32})\/workers\/(scripts|domains|subdomain|scripts\/([A-Za-z0-9_-]+)\/subdomain)$/.exec(path);
+		if (workers && workers[1] === ACCOUNT_ID) {
+			if (options.denyWorkers) return envelope(null, 403);
+			if (workers[2] === "scripts") return envelope(scripts);
+			if (workers[2] === "domains") return envelope(workerDomains);
+			if (workers[2] === "subdomain") return envelope({ subdomain: "example-sub" });
+			const name = workers[3]!;
+			return name in workersDev ? envelope({ enabled: workersDev[name], previews_enabled: false }) : envelope(null, 404);
+		}
 
 		const zone = /^\/zones\/([0-9a-f]{32})(\/.*)$/.exec(path);
 		if (!zone) return envelope(null, 404);
@@ -229,7 +289,10 @@ export function fakeCloudflare(options: FakeOptions = {}) {
 		if (rest === "/rulesets/phases/http_request_firewall_managed/entrypoint") {
 			return id === PRO_ZONE ? envelope({ rules: [{ action: "execute", enabled: true, action_parameters: { id: MANAGED_RULESETS.owasp } }] }) : envelope(null, 404);
 		}
-		if (rest === "/bot_management") return id === PRO_ZONE ? envelope(null, 403) : envelope({ fight_mode: false });
+		if (rest === "/bot_management") return id === PRO_ZONE ? envelope(null, 403) : envelope({ fight_mode: false, ...(options.aiOpen ? { ai_bots_protection: "disabled", crawler_protection: "disabled", is_robots_txt_managed: false } : { ai_bots_protection: "block", crawler_protection: "enabled", is_robots_txt_managed: true }) });
+		if (rest === "/rulesets/phases/http_request_firewall_custom/entrypoint") return customRules[id] ? envelope(customRules[id]) : envelope(null, 404);
+		if (rest === "/rulesets/phases/http_request_dynamic_redirect/entrypoint") return redirectRules[id] ? envelope(redirectRules[id]) : envelope(null, 404);
+		if (rest === "/workers/routes") return envelope(workerRoutes[id] ?? []);
 		if (rest === "/origin_tls_client_auth/settings") return envelope({ enabled: false });
 		return envelope(null, 404);
 	}) as typeof fetch;

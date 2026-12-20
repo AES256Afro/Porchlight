@@ -286,7 +286,7 @@ export function githubPanel(onChange) {
 
 /** Repositories with something to look at, shown at a time. */
 const AUDIT_PAGE = 10;
-const AREA_TITLES = /** @type {const} */ ({ branches: "Branch protection", secrets: "Secret scanning", dependencies: "Dependabot", actions: "Actions", access: "Deploy keys and webhooks" });
+const AREA_TITLES = /** @type {const} */ ({ branches: "Branch protection", secrets: "Secret scanning", dependencies: "Dependabot", code: "Code scanning", actions: "Actions", access: "Deploy keys and webhooks" });
 
 /**
  * "GitHub settings": the read-only audit of the repositories the token administers. Built-in rules,

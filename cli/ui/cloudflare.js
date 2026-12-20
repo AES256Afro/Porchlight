@@ -30,7 +30,7 @@ import { currentProject, load, loadCloudflare, startCloudflareAudit, store, subs
  * )} ChangeState
  */
 
-const AREA_TITLES = /** @type {const} */ ({ tls: "SSL/TLS", dns: "DNS", email: "Email", firewall: "Firewall and bots", ownership: "Proof of ownership", account: "Account" });
+const AREA_TITLES = /** @type {const} */ ({ tls: "SSL/TLS", dns: "DNS", email: "Email", firewall: "Firewall and bots", rules: "Rules and redirects", workers: "Workers", ownership: "Proof of ownership", account: "Account" });
 const SEVERITIES = /** @type {const} */ (["critical", "high", "medium", "low"]);
 
 /** Domains shown at a time, and changes in the log. */
@@ -520,7 +520,7 @@ export async function renderCloudflare(view, route) {
 			exportCard(),
 			analysisCard(report),
 			...report.accounts.map((account) => groupCard(`Account: ${account.name}`, null, account.checks, null)),
-			report.userChecks.length > 0 ? groupCard("Your user", null, report.userChecks, null) : null,
+			report.userChecks.length > 0 ? groupCard("The audit token and your user", null, report.userChecks, null) : null,
 			zonesSection(report),
 		].filter((node) => node !== null);
 	}

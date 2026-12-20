@@ -21,7 +21,7 @@ export interface GhExportFile {
 
 export const STATUS_WORDS = { passed: "Passed", failed: "Problem", unknown: "Could not check", unavailable: "Not available" };
 const SEVERITY_WORDS = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
-export const AREA_WORDS = { branches: "Branch protection", secrets: "Secret scanning", dependencies: "Dependabot", actions: "Actions", access: "Deploy keys and webhooks" };
+export const AREA_WORDS = { branches: "Branch protection", secrets: "Secret scanning", dependencies: "Dependabot", code: "Code scanning", actions: "Actions", access: "Deploy keys and webhooks" };
 
 export function exportGithubAudit(report: GhReport, format: GhFormat): GhExportFile {
 	const stem = `porchlight-github-settings-${report.checkedAt.slice(0, 10).replace(/[^0-9-]/g, "")}`;

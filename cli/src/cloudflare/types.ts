@@ -8,7 +8,7 @@
  */
 import type { Severity } from "../repos/types.ts";
 
-export const CF_AREAS = ["tls", "dns", "email", "firewall", "ownership", "account"] as const;
+export const CF_AREAS = ["tls", "dns", "email", "firewall", "rules", "workers", "ownership", "account"] as const;
 export type CfArea = (typeof CF_AREAS)[number];
 
 /**
@@ -101,7 +101,7 @@ export interface CfReport {
 	};
 	permissions: CfPermissionState[];
 	accounts: CfAccountReport[];
-	/** The checks of the user who owns the token: their own API tokens. Empty for an account token. */
+	/** The audit token's own checks, then, for a user token, the user's own API tokens. */
 	userChecks: CfCheck[];
 	zones: CfZoneReport[];
 	/** Zones the account has that were not audited (the limit), by count. */

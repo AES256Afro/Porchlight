@@ -13,7 +13,7 @@
 // this computer's user name or one of the made-up tokens is left in it.
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { assistantConfig } from "../cli/src/assist/ollama.ts";
 import { monitorConfig } from "../cli/src/monitor/client.ts";
@@ -225,12 +225,13 @@ function scrubbed(
 			.split(encodeURIComponent(local))
 			.join(encodeURIComponent(shown));
 	}
-	const leaks = text.match(/\/(?:Users|private|var\/folders|tmp)\/[^"\\\s]*/g);
+	// A Windows path, escaped once or more inside JSON, counts too: the places above are written for macOS and Linux.
+	const leaks = text.match(/\/(?:Users|private|var\/folders|tmp)\/[^"\\\s]*|\b[A-Za-z]:(?:\\\\)+(?:Users|Windows|ProgramData)\b[^"\s]{0,40}/g);
 	if (leaks)
 		throw new Error(
 			`A local path is left in the recording: ${[...new Set(leaks)].slice(0, 3).join(", ")}`,
 		);
-	for (const word of [process.env.USER, process.env.LOGNAME].filter(
+	for (const word of [process.env.USER, process.env.LOGNAME, process.env.USERNAME, userInfo().username].filter(
 		(value): value is string => typeof value === "string" && value.length > 2,
 	)) {
 		if (text.includes(word)) throw new Error("The recording names this computer's user");

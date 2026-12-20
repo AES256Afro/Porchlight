@@ -32,10 +32,13 @@ Read permissions (all the audit needs):
 | Zone | Zone Settings Read | SSL/TLS mode, Always Use HTTPS, TLS versions, HSTS, Automatic HTTPS Rewrites, security level, Browser Integrity Check, global authenticated origin pulls |
 | Zone | DNS Read | DNS records and DNSSEC |
 | Zone | SSL and Certificates Read | Universal SSL, certificate packs, uploaded certificates, zone-level authenticated origin pulls |
-| Zone | Zone WAF Read | Which WAF managed rulesets are deployed |
-| Zone | Bot Management Read | Bot Fight Mode and Super Bot Fight Mode |
+| Zone | Zone WAF Read | Which WAF managed rulesets are deployed, and custom rules that skip protections |
+| Zone | Bot Management Read | Bot Fight Mode, Super Bot Fight Mode, the AI crawler block, AI Labyrinth and managed robots.txt |
+| Zone | Single Redirect Read | Redirect rules and their targets |
+| Zone | Workers Routes Read | Which Worker each route runs |
 | Account | Account Settings Read | Members, their roles and two-factor authentication |
 | Account | Account API Tokens Read | Account-owned tokens |
+| Account | Workers Scripts Read | Workers' names, custom domains and workers.dev settings; never their code, settings or secrets |
 | User | API Tokens Read | Your own user tokens (a user token only) |
 
 Optional, only for changes you approve (see [Changes Porchlight can make](#changes-porchlight-can-make-invariant-21)). Cloudflare's token editor calls these Edit:
@@ -100,7 +103,36 @@ DKIM selectors cannot be listed over DNS, but the API returns every record in th
 | Browser Integrity Check | off: low (Porchlight can turn it on) | same | same |
 | Bot protection | Bot Fight Mode off: low (no change offered; see the first run below) | Super Bot Fight Mode letting definitely automated traffic through: low | *not judged*: Bot Management replaces it |
 
-Dashboard paths: Cloudflare → Security → Settings (filter by Web application exploits or Bot traffic).
+| AI training crawlers | Block AI bots off: medium; only on pages with ads: low | same | same |
+| AI Labyrinth | off: low | same | same |
+| Managed robots.txt | off: low | same | same |
+| Custom skip rules | an enabled skip rule that skips bot or security phases or products (Super Bot Fight Mode, managed rules, Browser Integrity Check and others) with an expression that names no path, client, address, header or cookie: medium | same | same |
+
+Dashboard paths: Cloudflare → Security → Settings (filter by Web application exploits or Bot traffic); custom rules in Cloudflare → Security → Security rules.
+
+## Rules and redirects
+
+| Rule | Problem when | Severity |
+| --- | --- | --- |
+| Redirect rules | an enabled redirect rule's target is a plain `http://` address. Every rule is listed with its expression, status code and target | medium |
+
+## Workers
+
+Read per account: the Workers (`/workers/scripts`, names only), custom domains (`/workers/domains`), the account's workers.dev subdomain, each Worker's workers.dev setting (`/workers/scripts/<name>/subdomain`), and each audited zone's routes (`/zones/<id>/workers/routes`). Routes are known whole only when every zone of the account was audited.
+
+| Rule | Problem when | Severity |
+| --- | --- | --- |
+| workers.dev beside its own domain | a Worker with a custom domain or route also answers on workers.dev, where the zone's WAF, bot and AI-crawler settings do not apply | low |
+| Domains and routes have their Worker | a custom domain or route names a Worker that is not in the account | medium |
+| Every Worker has a way in | a Worker has no custom domain, no route and workers.dev off (it may still run from a Cron Trigger or a binding) | low |
+
+## The audit token
+
+| Rule | Problem when | Severity |
+| --- | --- | --- |
+| Active | Cloudflare says the token is not active (the audit then stops before reading anything) | high |
+| End date | none: low; 14 days or less: medium; 3 days or less: high | as listed |
+| Read only | it holds an Edit or Write permission beyond DNS Write and Zone Settings Write: critical; only those two, which only Porchlight's approved changes use: medium. Its permissions are read from the token list (API Tokens Read, or Account API Tokens Read for an account token); without that list it is Could not check | as listed |
 
 ## Proof of ownership
 
@@ -141,7 +173,7 @@ The default is read-only. Each change is one fixed template in `cli/src/cloudfla
 
 ## Not covered
 
-The Global API Key and how members sign in (SSO, passkeys); your own firewall custom rules, rate limiting, Page Rules and configuration rules; Workers, Pages, R2, Zero Trust and Tunnel; your origin servers themselves; DNS hosted elsewhere and your registrar's settings. An audit covers the first 200 zones of an account; zones beyond what Cloudflare's list returned, and accounts the token could not list, are named under Not covered on the page.
+The Global API Key and how members sign in (SSO, passkeys); your own firewall custom rules other than skip rules, rate limiting, Page Rules and configuration rules; Workers' code, settings, bindings, Cron Triggers and secrets; Pages, R2, Zero Trust and Tunnel; your origin servers themselves; DNS hosted elsewhere and your registrar's settings. An audit covers the first 200 zones of an account; zones beyond what Cloudflare's list returned, and accounts the token could not list, are named under Not covered on the page.
 
 ## Not yet verified
 
