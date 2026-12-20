@@ -8,7 +8,7 @@
  * `MAX_WAIT_MS` a time; past that, and for every later read of the same audit, the answer is "limited",
  * which the rules show as Could not check (invariant 5).
  */
-import { apiHeaders } from "./github.ts";
+import { apiHeaders, nextAddress } from "./github.ts";
 
 export type Sleep = (ms: number) => Promise<void>;
 const realSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -25,14 +25,19 @@ export const PER_PAGE = 100;
  * - `denied`: the token may not read it (403, or 404 where GitHub hides what a token cannot see).
  * - `missing`: GitHub has nothing there (404). What that means depends on the read.
  * - `unavailable`: GitHub does not offer it for this repository (its plan says so).
+ * - `off`: the feature is turned off for this repository ("Dependabot alerts are disabled", "Code
+ *   scanning is not enabled"). GitHub answers 403 or 404 for it, but the token was not refused.
  * - `limited`: the rate limit stopped it.
  * - `refused`: GitHub refused the token itself (401).
  * - `failed`: no answer, or one that was not understood.
  */
-export type GhFailure = "denied" | "missing" | "unavailable" | "limited" | "refused" | "failed";
+export type GhFailure = "denied" | "missing" | "unavailable" | "off" | "limited" | "refused" | "failed";
 
-/** `nextAfter`: the cursor of the next page, where GitHub pages a list by cursor (its Link header), checked to stay on the same address. */
-export type GhAnswer<T> = { ok: true; status: number; value: T; truncated?: boolean; nextAfter?: string } | { ok: false; status: number; kind: GhFailure; message: string };
+/**
+ * `next`: the next page GitHub's Link header names, rebuilt by `nextAddress` on the same address.
+ * `nextRefused`: there is a next page, but its link was not one Porchlight follows.
+ */
+export type GhAnswer<T> = { ok: true; status: number; value: T; truncated?: boolean; next?: URL; nextRefused?: boolean } | { ok: false; status: number; kind: GhFailure; message: string };
 
 export class GhClient {
 	readonly #token: string;
@@ -87,19 +92,22 @@ export class GhClient {
 	}
 
 	/**
-	 * Every page of a list GitHub pages by cursor rather than by number (Dependabot alerts refuse `page`),
-	 * up to MAX_PAGES, with the same rules as `list`: a failed page fails the whole list.
+	 * Every page of a list, following GitHub's `Link: rel="next"`, up to MAX_PAGES. Some lists page by
+	 * number and some only by cursor (Dependabot alerts refuse `page`), so the next page is always the
+	 * one GitHub names, rebuilt by `nextAddress`. A failed page fails the whole list. A next page whose
+	 * link Porchlight does not follow, or one past MAX_PAGES, marks the list `truncated`, never whole.
 	 */
-	async cursorList<T>(page: (after: string | null) => URL): Promise<GhAnswer<T[]>> {
+	async linkedList<T>(first: URL): Promise<GhAnswer<T[]>> {
 		const all: T[] = [];
-		let after: string | null = null;
-		for (let n = 1; n <= MAX_PAGES; n++) {
-			const answer: GhAnswer<unknown> = await this.get<unknown>(page(after));
+		let url: URL | undefined = first;
+		for (let n = 1; n <= MAX_PAGES && url; n++) {
+			const answer: GhAnswer<unknown> = await this.get<unknown>(url);
 			if (!answer.ok) return answer;
 			if (!Array.isArray(answer.value)) return { ok: false, status: answer.status, kind: "failed", message: "GitHub's answer was not a list" };
 			all.push(...(answer.value as T[]));
-			if (!answer.nextAfter) return { ok: true, status: answer.status, value: all };
-			after = answer.nextAfter;
+			if (answer.nextRefused) return { ok: true, status: answer.status, value: all, truncated: true };
+			if (!answer.next || answer.value.length === 0) return { ok: true, status: answer.status, value: all };
+			url = answer.next;
 		}
 		return { ok: true, status: 200, value: all, truncated: true };
 	}
@@ -120,17 +128,9 @@ export class GhClient {
 			if (response.ok) return { ok: false, status: response.status, kind: "failed", message: "GitHub's answer was not JSON" };
 		}
 		if (response.ok) {
-			// The next page's cursor, only from a link to this same address: nothing else in the answer becomes a request.
-			const next = /<([^>]+)>\s*;\s*rel="next"/.exec(response.headers.get("link") ?? "")?.[1];
-			let nextAfter: string | undefined;
-			try {
-				const link = next ? new URL(next) : null;
-				const cursor = link?.searchParams.get("after");
-				if (link && link.origin === url.origin && link.pathname === url.pathname && cursor) nextAfter = cursor;
-			} catch {
-				// A link that is not an address is not followed.
-			}
-			return { ok: true, status: response.status, value: data as T, ...(nextAfter ? { nextAfter } : {}) };
+			// The next page, only as an address rebuilt on this same one: nothing else in the answer becomes a request.
+			const next = nextAddress(url, response.headers.get("link"));
+			return { ok: true, status: response.status, value: data as T, ...(next === "refused" ? { nextRefused: true } : next ? { next } : {}) };
 		}
 
 		const said = typeof (data as { message?: unknown } | null)?.message === "string" ? this.#scrub((data as { message: string }).message) : "";
@@ -144,6 +144,8 @@ export class GhClient {
 		if (response.status === 403 && /upgrade to github pro|make this repository public|advanced security|not available for this repository|plan does not/i.test(said)) {
 			return { ok: false, status: 403, kind: "unavailable", message };
 		}
+		// A feature that is off answers 403 or 404 in words; that is not the token lacking a permission.
+		if ((response.status === 403 || response.status === 404) && /\b(is disabled|are disabled|not enabled|must be enabled)\b/i.test(said)) return { ok: false, status: response.status, kind: "off", message };
 		if (response.status === 403) return { ok: false, status: 403, kind: "denied", message };
 		if (response.status === 404) return { ok: false, status: 404, kind: "missing", message };
 		return { ok: false, status: response.status, kind: "failed", message };

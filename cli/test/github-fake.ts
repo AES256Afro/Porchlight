@@ -16,6 +16,9 @@ export const DEPLOY_KEY = ["ssh-ed25519", "AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTe
 /** A webhook address's path and query, which the audit never keeps. */
 export const HOOK_PATH = "/hooks/receive";
 export const HOOK_QUERY = ["key", "=", "Qw7Er9Ty2Ui4"].join("");
+/** A code-scanning alert's path and message, which the audit never keeps. */
+export const CODE_PATH = "src/private/handler.ts";
+export const CODE_MESSAGE = "This query depends on a user-provided value.";
 export const HOSTILE = "<script>alert(1)</script>";
 export const FORMULA = "=HYPERLINK(\"http://evil.example\")";
 
@@ -55,6 +58,7 @@ interface RepoFixture {
 	vulnerability: number;
 	dependabot: { status: number; body: unknown };
 	secrets: { status: number; body: unknown };
+	code: { status: number; body: unknown };
 	workflow: unknown;
 	fork_policy: { status: number; body: unknown };
 	keys: unknown[];
@@ -75,6 +79,7 @@ function strong(name: string): RepoFixture {
 		vulnerability: 204,
 		dependabot: { status: 200, body: [] },
 		secrets: { status: 200, body: [] },
+		code: { status: 200, body: [] },
 		workflow: { default_workflow_permissions: "read", can_approve_pull_request_reviews: false },
 		fork_policy: { status: 200, body: { approval_policy: "first_time_contributors" } },
 		keys: [],
@@ -92,6 +97,7 @@ export function fakeGithub(options: FakeGithubOptions = {}) {
 		vulnerability: 404,
 		dependabot: { status: 403, body: { message: "Dependabot alerts are disabled for this repository." } },
 		secrets: { status: 404, body: { message: "Secret scanning is disabled on this repository." } },
+		code: { status: 404, body: { message: "no analysis found" } },
 		workflow: { default_workflow_permissions: "write", can_approve_pull_request_reviews: true },
 		fork_policy: { status: 200, body: { approval_policy: "first_time_contributors_new_to_github" } },
 		keys: [
@@ -116,6 +122,14 @@ export function fakeGithub(options: FakeGithubOptions = {}) {
 			],
 		},
 		dependabot: { status: 200, body: [{ security_advisory: { severity: "high" } }, { security_advisory: { severity: "critical" } }, { security_advisory: { severity: "medium" } }] },
+		code: {
+			status: 200,
+			body: [
+				{ number: 1, rule: { id: "js/sql-injection", security_severity_level: "high" }, most_recent_instance: { location: { path: CODE_PATH }, message: { text: CODE_MESSAGE } } },
+				{ number: 2, rule: { id: "js/sql-injection", security_severity_level: "high" }, most_recent_instance: { location: { path: CODE_PATH }, message: { text: CODE_MESSAGE } } },
+				{ number: 3, rule: { id: HOSTILE, severity: "note" }, most_recent_instance: { location: { path: CODE_PATH } } },
+			],
+		},
 	};
 	const privateFree: RepoFixture = {
 		...strong("octo/private-free"),
@@ -124,6 +138,7 @@ export function fakeGithub(options: FakeGithubOptions = {}) {
 		protection: { status: 403, body: { message: "Upgrade to GitHub Pro or make this repository public to enable this feature." } },
 		rules: [],
 		secrets: { status: 404, body: { message: "Secret scanning is disabled on this repository." } },
+		code: { status: 403, body: { message: "Advanced Security must be enabled for this repository to use code scanning." } },
 	};
 	const repos: RepoFixture[] = [
 		weak,
@@ -184,6 +199,8 @@ export function fakeGithub(options: FakeGithubOptions = {}) {
 				return answer(repo.dependabot);
 			case "/secret-scanning/alerts":
 				return answer(repo.secrets);
+			case "/code-scanning/alerts":
+				return answer(repo.code);
 			case "/actions/permissions":
 				return admin(() => json({ enabled: true, allowed_actions: "all" }));
 			case "/actions/permissions/workflow":

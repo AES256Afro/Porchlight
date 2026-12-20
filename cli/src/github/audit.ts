@@ -6,10 +6,11 @@
  * What is kept is what the rules need and the page shows: a secret-scanning alert's type (GitHub is
  * asked with `hide_secret=true`, and the secret is never read from the answer), a Dependabot alert's
  * severity, a deploy key's title and whether it can write, and a webhook's host. Never a key, a secret,
- * a webhook's path, query or secret, or the token (invariant 3).
+ * a webhook's path, query or secret, or the token (invariant 3). A code-scanning alert is kept as its
+ * rule's id and severity alone: never the code, the path or the message.
  */
 import { GhClient, MAX_PAGES, PER_PAGE, type GhAnswer, type Sleep } from "./audit-client.ts";
-import { PERMISSIONS, permissionWords, repoChecks, type BranchRule, type ClassicProtection, type DeployKey, type PermissionKey, type Read, type RepoData, type Webhook } from "./audit-rules.ts";
+import { PERMISSIONS, permissionWords, repoChecks, type BranchRule, type ClassicProtection, type CodeAlert, type DeployKey, type PermissionKey, type Read, type RepoData, type Webhook } from "./audit-rules.ts";
 import { GH_AREAS, type GhCheck, type GhPermissionState, type GhProgress, type GhRepoReport, type GhReport } from "./audit-types.ts";
 import { auditAddress, parseRepoName, validBranch, type BranchRead, type RepoRead } from "./github.ts";
 
@@ -64,7 +65,6 @@ export async function auditGithub(options: GithubAuditOptions): Promise<GhReport
 		"An organization's own settings, members, two-factor rule and the rulesets it keeps: they are read only as they apply to each repository's default branch.",
 		"Actions secrets and variables, which actions may run, and self-hosted runners.",
 		"GitHub Apps, OAuth apps and personal access tokens with access to your repositories.",
-		"Code scanning alerts.",
 		"Where each secret-scanning alert's secret was found, and the secret itself: alerts are counted by type, and GitHub is asked to leave the secret out.",
 		"Workflows from forks on private repositories.",
 	];
@@ -124,14 +124,15 @@ async function readRepo(client: GhClient, repo: ListedRepo, note: Note): Promise
 	const pages = (read: RepoRead, query: Record<string, string> = {}) => (page: number) => at(read, { ...query, per_page: String(PER_PAGE), page: String(page) });
 	const notAsked = <T>(): Promise<GhAnswer<T>> => Promise.resolve({ ok: false, status: 0, kind: "failed", message: "not asked" });
 
-	const [details, protection, rules, vulnerability, dependabot, secrets, actions, workflow, fork, keys, hooks] = await Promise.all([
+	const [details, protection, rules, vulnerability, dependabot, secrets, code, actions, workflow, fork, keys, hooks] = await Promise.all([
 		client.get<unknown>(at("repo")),
 		branchOk ? client.get<unknown>(atBranch("protection")) : notAsked<unknown>(),
 		branchOk ? client.list<unknown>((page) => auditAddress({ repo: repo.name, branch: repo.defaultBranch as string, read: "rules" }, { per_page: String(PER_PAGE), page: String(page) })) : notAsked<unknown[]>(),
 		client.get<unknown>(at("vulnerabilityAlerts")),
-		// Dependabot's list pages by cursor and refuses `page`.
-		client.cursorList<unknown>((after) => at("dependabotAlerts", { state: "open", per_page: String(PER_PAGE), ...(after ? { after } : {}) })),
+		// Dependabot's list pages by cursor and refuses `page`; the next page is the one GitHub's Link names.
+		client.linkedList<unknown>(at("dependabotAlerts", { state: "open", per_page: String(PER_PAGE) })),
 		client.list<unknown>(pages("secretAlerts", { state: "open", hide_secret: "true" })),
+		client.linkedList<unknown>(at("codeScanningAlerts", { state: "open", per_page: String(PER_PAGE) })),
 		client.get<unknown>(at("actions")),
 		client.get<unknown>(at("workflow")),
 		repo.private ? notAsked<unknown>() : client.get<unknown>(at("forkApproval")),
@@ -147,7 +148,8 @@ async function readRepo(client: GhClient, repo: ListedRepo, note: Note): Promise
 			if (value === undefined) return { ok: false, why: "failed", message: "its answer was not in the form Porchlight expects" };
 			return answer.truncated ? { ok: true, value, partial: true } : { ok: true, value };
 		}
-		if (answer.kind === "unavailable") return { ok: false, why: "unavailable", message: answer.message };
+		// A feature that is off was not refused to the token; the reads that can be off say what that means.
+		if (answer.kind === "unavailable" || answer.kind === "off") return { ok: false, why: "unavailable", message: answer.message };
 		if (answer.kind === "denied" || answer.kind === "missing") {
 			note(permission, false);
 			return { ok: false, why: "denied", message: answer.message, permission };
@@ -188,7 +190,7 @@ async function readRepo(client: GhClient, repo: ListedRepo, note: Note): Promise
 
 	// Dependabot: the alerts list says whether they are on; else 204 or 404 from vulnerability-alerts,
 	// where a 404 means off only once another Administration read proved the token may ask.
-	const alertsOff = said(dependabot, /disabled|not enabled/i);
+	const alertsOff = !dependabot.ok && dependabot.kind === "off";
 	const dependabotAlerts: Read<string[]> = alertsOff
 		? { ok: true, value: [] }
 		: read(dependabot, "dependabotAlerts", (value) =>
@@ -208,9 +210,15 @@ async function readRepo(client: GhClient, repo: ListedRepo, note: Note): Promise
 	else dependabotOn = read(vulnerability, "administration", () => true);
 
 	// Secret-scanning alerts: GitHub answers 404 with "disabled" when scanning is off.
-	const secretAlerts: Read<string[] | null> = said(secrets, /disabled|not enabled/i)
+	const secretAlerts: Read<string[] | null> = !secrets.ok && secrets.kind === "off"
 		? { ok: true, value: null }
 		: read(secrets, "secretAlerts", (value) => (Array.isArray(value) ? value.map((alert) => (isObject(alert) ? cleanName(alert.secret_type_display_name ?? alert.secret_type, "a type GitHub did not name") : "a type GitHub did not name")) : undefined));
+
+	// Code scanning: off, or never given an analysis (404 "no analysis found"), has no alerts to count.
+	const codeNone = !code.ok && (code.kind === "off" || (code.kind === "missing" && /no analysis/i.test(code.message)));
+	const codeAlerts: Read<CodeAlert[] | null> = codeNone
+		? (note("codeScanningAlerts", true), { ok: true, value: null })
+		: read(code, "codeScanningAlerts", (value) => (Array.isArray(value) ? value.map(toCodeAlert) : undefined));
 
 	return {
 		name: repo.name,
@@ -222,6 +230,7 @@ async function readRepo(client: GhClient, repo: ListedRepo, note: Note): Promise
 		dependabotOn,
 		dependabotAlerts,
 		secretAlerts,
+		codeAlerts,
 		actionsOn: read(actions, "administration", (value) => (isObject(value) && typeof value.enabled === "boolean" ? value.enabled : undefined)),
 		workflow: workflowRead,
 		forkApproval: repo.private
@@ -232,6 +241,14 @@ async function readRepo(client: GhClient, repo: ListedRepo, note: Note): Promise
 		keys: whole(read(keys, "administration", (value) => (Array.isArray(value) ? value.map(toKey) : undefined))),
 		hooks: whole(read(hooks, "webhooks", (value) => (Array.isArray(value) ? value.map(toHook) : undefined))),
 	};
+}
+
+/** A code-scanning alert's rule and severity. Its code, path and message are never read. */
+function toCodeAlert(item: unknown): CodeAlert {
+	const rule = isObject(item) && isObject(item.rule) ? item.rule : {};
+	const level = typeof rule.security_severity_level === "string" ? rule.security_severity_level : typeof rule.severity === "string" ? rule.severity : "";
+	const severity = ({ critical: "critical", high: "high", medium: "medium", moderate: "medium", low: "low", error: "high", warning: "medium", note: "low" } as Record<string, string>)[level.toLowerCase()] ?? "unknown";
+	return { rule: cleanName(rule.id, "a rule GitHub did not name"), severity };
 }
 
 /** A deploy key's title and whether it can write. Its `key` is never read. */

@@ -4,9 +4,9 @@ import { auditGithub, GithubAuditError } from "../src/github/audit.ts";
 import { githubAuditCommand } from "../src/github/audit-command.ts";
 import { exportGithubAudit, renderGithubAuditText } from "../src/github/audit-export.ts";
 import type { GhCheck, GhReport } from "../src/github/audit-types.ts";
-import { auditAddress, validBranch } from "../src/github/github.ts";
+import { auditAddress, nextAddress, validBranch } from "../src/github/github.ts";
 import { failCode } from "../src/main.ts";
-import { ALERT_SECRET, DEPLOY_KEY, fakeGithub, fakeGithubToken, FORMULA, HOOK_PATH, HOOK_QUERY, HOSTILE } from "./github-fake.ts";
+import { ALERT_SECRET, CODE_MESSAGE, CODE_PATH, DEPLOY_KEY, fakeGithub, fakeGithubToken, FORMULA, HOOK_PATH, HOOK_QUERY, HOSTILE } from "./github-fake.ts";
 
 const NOW = new Date("2026-11-21T10:00:00Z");
 const noSleep = async () => {};
@@ -70,6 +70,14 @@ test("the rules: a weak repository fails each check, a strong one passes, a feat
 	const dependabot = checkOf(report, "octo/alerted", "dependabot-open");
 	assert.equal(dependabot.severity, "critical");
 	assert.deepEqual(dependabot.items, ["critical: 1", "high: 1", "medium: 1"]);
+	// Code-scanning alerts counted by rule, worst severity first; a repository never analysed, or on a plan without it, has none to count.
+	const code = checkOf(report, "octo/alerted", "code-scanning-open");
+	assert.equal(code.status, "failed");
+	assert.equal(code.severity, "high");
+	assert.match(code.detail, /^3 open alerts: 2 high, 1 low\./);
+	assert.deepEqual(code.items, ["js/sql-injection: 2", `${HOSTILE}: 1`]);
+	assert.equal(checkOf(report, "octo/weak", "code-scanning-open").status, "unavailable");
+	assert.equal(checkOf(report, "octo/private-free", "code-scanning-open").status, "unavailable");
 
 	// A private repository on a free plan: branch protection and secret scanning are not offered, never a fault.
 	for (const id of ["branch-reviews", "branch-force-push", "branch-deletion", "secret-scanning", "push-protection"]) assert.equal(checkOf(report, "octo/private-free", id).status, "unavailable", id);
@@ -86,7 +94,7 @@ test("no secret, deploy key, webhook path or query is kept, in the report, an ex
 	const report = await auditGithub({ token, fetchFn: fakeGithub().fetchFn, now: () => NOW, sleep: noSleep });
 	const outputs = [JSON.stringify(report), ...(["md", "csv", "json"] as const).map((format) => exportGithubAudit(report, format).body), renderGithubAuditText(report)];
 	for (const text of outputs) {
-		for (const kept of [token, ALERT_SECRET, DEPLOY_KEY, HOOK_PATH, HOOK_QUERY, "********"]) assert.ok(!text.includes(kept), `${kept.slice(0, 12)}… is never kept`);
+		for (const kept of [token, ALERT_SECRET, DEPLOY_KEY, HOOK_PATH, HOOK_QUERY, "********", CODE_PATH, CODE_MESSAGE]) assert.ok(!text.includes(kept), `${kept.slice(0, 12)}… is never kept`);
 	}
 });
 
@@ -229,4 +237,58 @@ test("what a real account answers: no security block on a private repository, an
 	assert.ok(alerts.every((path) => !/[?&]page=/.test(path)));
 	assert.match(alerts[1]!, /after=Y3Vyc29yOjI%3D|after=Y3Vyc29yOjI=/);
 	assert.ok(requests.every((path) => !path.includes("evil")));
+});
+
+test("lists follow GitHub's Link to the next page, page number or cursor, and a link elsewhere cuts the list short; a feature that is off is off, not a missing permission", async () => {
+	const requests: string[] = [];
+	const codeAlert = (n: number) => ({ number: n, rule: { id: `py/rule-${n}`, security_severity_level: "medium" } });
+	const fetchFn = (async (input: URL) => {
+		const url = new URL(String(input));
+		requests.push(`${url.pathname}${url.search}`);
+		const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+		if (url.pathname === "/user/repos")
+			return json([
+				{ full_name: "me/paged", private: false, fork: false, archived: false, default_branch: "main", permissions: { admin: true } },
+				{ full_name: "me/odd-link", private: false, fork: false, archived: false, default_branch: "main", permissions: { admin: true } },
+			]);
+		if (/^\/repos\/me\/[a-z-]+$/.test(url.pathname)) return json({ full_name: url.pathname.slice(7), private: false, default_branch: "main", size: 5, permissions: { admin: true }, security_and_analysis: { secret_scanning: { status: "enabled" } } });
+		if (url.pathname === "/repos/me/paged/code-scanning/alerts") {
+			// Page numbers this time, as GitHub's Link names them.
+			if (url.searchParams.get("page") === "2") return json([codeAlert(2)]);
+			return json([codeAlert(1)], 200, { link: `<https://api.github.com${url.pathname}?state=open&per_page=100&page=2>; rel="next"` });
+		}
+		if (url.pathname === "/repos/me/odd-link/code-scanning/alerts") return json([codeAlert(1)], 200, { link: `<https://api.github.com/repos/someone/else/code-scanning/alerts?page=2>; rel="next"` });
+		if (url.pathname.endsWith("/dependabot/alerts")) return json({ message: "Dependabot alerts are disabled for this repository." }, 403);
+		if (url.pathname.endsWith("/vulnerability-alerts")) return json({ message: "Resource not accessible by personal access token" }, 403);
+		if (url.pathname.includes("/rules/branches/")) return json([]);
+		return json({ message: "Resource not accessible by personal access token" }, 403);
+	}) as unknown as typeof fetch;
+
+	const report = await auditGithub({ token: fakeGithubToken(), fetchFn, now: () => NOW, sleep: noSleep });
+	const paged = checkOf(report, "me/paged", "code-scanning-open");
+	assert.match(paged.detail, /^2 open alerts/);
+	assert.deepEqual(paged.items, ["py/rule-1: 1", "py/rule-2: 1"]);
+	const odd = checkOf(report, "me/odd-link", "code-scanning-open");
+	assert.match(odd.detail, /^at least 1 open alert/, "a next page Porchlight would not follow means the list was not read whole");
+	assert.ok(requests.every((path) => !path.startsWith("/repos/someone")));
+	// Dependabot answered 403 "disabled": the feature is off, which the alerts list itself says.
+	assert.equal(checkOf(report, "me/paged", "dependabot-on").status, "failed");
+	assert.notEqual(report.permissions.find((permission) => permission.name === "Dependabot alerts: Read-only")?.granted, false, "an answer that a feature is off does not count against the token");
+});
+
+test("nextAddress rebuilds only a next page on the same address, with known keys and plain values", () => {
+	const here = new URL("https://api.github.com/repos/octo/weak/dependabot/alerts?state=open&per_page=100");
+	const next = (href: string) => nextAddress(here, `<${href}>; rel="next"`);
+	assert.equal(nextAddress(here, null), null);
+	assert.equal(nextAddress(here, `<https://api.github.com/x>; rel="last"`), null);
+	assert.equal(String(next("https://api.github.com/repos/octo/weak/dependabot/alerts?state=open&per_page=100&after=Y3Vyc29y%3D")), "https://api.github.com/repos/octo/weak/dependabot/alerts?state=open&per_page=100&after=Y3Vyc29y%3D");
+	for (const bad of [
+		"https://evil.example/repos/octo/weak/dependabot/alerts?page=2",
+		"https://api.github.com/repos/octo/other/dependabot/alerts?page=2",
+		"https://api.github.com/repos/octo/weak/dependabot/alerts?page=2&callback=x",
+		"https://api.github.com/repos/octo/weak/dependabot/alerts?page=2%26x%3D1",
+		"https://user:pass@api.github.com/repos/octo/weak/dependabot/alerts?page=2",
+		"not a url",
+	])
+		assert.equal(next(bad), "refused", bad);
 });

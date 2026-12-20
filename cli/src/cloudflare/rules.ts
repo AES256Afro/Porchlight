@@ -35,15 +35,58 @@ export interface CustomCertificate {
 }
 
 export interface RulesetRule {
+	id?: string;
+	description?: string;
+	expression?: string;
 	action?: string;
 	enabled?: boolean;
-	action_parameters?: { id?: string };
+	action_parameters?: {
+		id?: string;
+		/** A skip rule: "current" skips the rest of this ruleset. */
+		ruleset?: string;
+		/** A skip rule: the phases it skips. */
+		phases?: string[];
+		/** A skip rule: the older security products it skips. */
+		products?: string[];
+		/** A redirect rule's target. */
+		from_value?: { status_code?: number; target_url?: { value?: string; expression?: string }; preserve_query_string?: boolean };
+	};
 }
 
 export interface BotSettings {
 	fight_mode?: boolean;
 	sbfm_definitely_automated?: string;
 	using_latest_model?: boolean;
+	/** "block", "only_on_ad_pages" or "disabled": the AI crawler block. */
+	ai_bots_protection?: string;
+	/** AI Labyrinth: "enabled" or "disabled". */
+	crawler_protection?: string;
+	/** Whether Cloudflare manages robots.txt's lines for AI crawlers. */
+	is_robots_txt_managed?: boolean;
+}
+
+/** A Worker as the audit reads it: its name, and whether it answers on its workers.dev address. */
+export interface WorkerScript {
+	name: string;
+	workersDev: Read<boolean>;
+}
+
+/** A custom domain attached to a Worker, or a zone's route to one. `worker` is null for a route that runs no Worker. */
+export interface WorkerEntry {
+	/** The hostname of a custom domain, or a route's pattern. */
+	where: string;
+	worker: string | null;
+}
+
+/** One account's Workers and every way in: custom domains, routes in its zones, workers.dev. */
+export interface WorkersData {
+	scripts: Read<WorkerScript[]>;
+	domains: Read<WorkerEntry[]>;
+	/** Routes in every zone of the account; not read whole when a zone was not audited or its routes were refused. */
+	routes: Read<WorkerEntry[]>;
+	/** The account's workers.dev subdomain; null when it has none, so nothing answers there. */
+	subdomain: Read<string | null>;
+	permissions: { scripts: string; routes: string };
 }
 
 export interface ZoneData {
@@ -61,6 +104,10 @@ export interface ZoneData {
 	/** The managed-rules entry point's rules; an empty list when the zone has none. */
 	waf: Read<RulesetRule[]>;
 	bots: Read<BotSettings>;
+	/** The custom WAF rules' entry point; an empty list when the zone has none. */
+	customRules: Read<RulesetRule[]>;
+	/** The redirect rules' entry point (Single Redirects); an empty list when the zone has none. */
+	redirects: Read<RulesetRule[]>;
 	/** Zone-level authenticated origin pulls. */
 	zoneAop: Read<{ enabled?: boolean }>;
 	/** Porchlight's ownership record: the token this computer keeps for the zone, if any. */
@@ -91,6 +138,9 @@ export const PATHS = {
 	dnsRecords: "Cloudflare → DNS → Records",
 	dnsSettings: "Cloudflare → DNS → Settings",
 	securitySettings: "Cloudflare → Security → Settings",
+	securityRules: "Cloudflare → Security → Security rules",
+	rules: "Cloudflare → Rules → Overview",
+	workers: "Cloudflare → Workers & Pages",
 	members: "Cloudflare → Manage Account → Members",
 	accountTokens: "Cloudflare → Manage Account → Account API Tokens",
 	userTokens: "Cloudflare → My Profile → API Tokens",
@@ -104,6 +154,9 @@ export const PERMISSIONS = {
 	ssl: "SSL and Certificates Read",
 	waf: "Zone WAF Read",
 	bots: "Bot Management Read",
+	redirects: "Single Redirect Read",
+	workersRoutes: "Workers Routes Read",
+	workersScripts: "Workers Scripts Read",
 	members: "Account Settings Read",
 	accountTokens: "Account API Tokens Read",
 	userTokens: "API Tokens Read",
@@ -856,6 +909,229 @@ export function firewallChecks(zone: ZoneData): CfCheck[] {
 		);
 
 	out.push(botCheck(zone));
+	out.push(...aiCrawlerChecks(zone));
+	out.push(skipRuleCheck(zone));
+	return out;
+}
+
+/** Text Cloudflare gives about a rule, as text: no control characters, cut short. */
+function ruleText(value: unknown, max = 160): string {
+	return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim().slice(0, max) : "";
+}
+
+function aiCrawlerChecks(zone: ZoneData): CfCheck[] {
+	const training = defineRule({
+		id: "ai-training",
+		area: "firewall",
+		title: "AI training crawlers are blocked",
+		why: "Crawlers that collect pages to train AI models (GPTBot, ClaudeBot, CCBot and others) copy the whole site. Cloudflare can block the ones it knows, on every plan.",
+	});
+	const labyrinth = defineRule({
+		id: "ai-labyrinth",
+		area: "firewall",
+		title: "AI Labyrinth",
+		why: "AI Labyrinth sends crawlers that ignore robots.txt into generated pages that waste their time, and helps Cloudflare recognize them.",
+	});
+	const robots = defineRule({
+		id: "robots-managed",
+		area: "firewall",
+		title: "Cloudflare manages robots.txt for AI crawlers",
+		why: "With a managed robots.txt Cloudflare adds the lines that ask AI crawlers not to train on the site, and keeps them current as new crawlers appear.",
+	});
+	const where = PATHS.securitySettings;
+	if (!zone.bots.ok) return [training.couldNot("medium", zone.bots, PERMISSIONS.bots), labyrinth.couldNot("low", zone.bots, PERMISSIONS.bots), robots.couldNot("low", zone.bots, PERMISSIONS.bots)];
+	const bots = zone.bots.value;
+	const out: CfCheck[] = [];
+	const protection = bots.ai_bots_protection;
+	if (protection === "block") out.push(training.passed("medium", "Blocked."));
+	else if (protection === "only_on_ad_pages")
+		out.push(training.failed("low", "Blocked only on pages that show ads.", { fix: [`In ${where}, filtered by Bot traffic, set Block AI bots to "Block on all pages".`] }));
+	else if (protection === "disabled")
+		out.push(training.failed("medium", "AI training crawlers may read every page.", { fix: [`In ${where}, filtered by Bot traffic, set Block AI bots to "Block on all pages".`], api: 'PUT /zones/{zone_id}/bot_management with {"ai_bots_protection":"block"}' }));
+	else out.push(training.unknown("medium", "Cloudflare's answer did not say whether AI crawlers are blocked."));
+
+	const maze = bots.crawler_protection;
+	if (maze === "enabled") out.push(labyrinth.passed("low", "On."));
+	else if (maze === "disabled") out.push(labyrinth.failed("low", "Off.", { fix: [`Turn on AI Labyrinth in ${where}, filtered by Bot traffic.`] }));
+	else out.push(labyrinth.unknown("low", "Cloudflare's answer did not say whether AI Labyrinth is on."));
+
+	const managed = bots.is_robots_txt_managed;
+	if (managed === true) out.push(robots.passed("low", "On."));
+	else if (managed === false) out.push(robots.failed("low", "Off: robots.txt says nothing Cloudflare adds about AI crawlers.", { fix: [`Turn on "Instruct AI bot traffic with robots.txt" in ${where}, filtered by Bot traffic.`] }));
+	else out.push(robots.unknown("low", "Cloudflare's answer did not say whether it manages robots.txt."));
+	return out;
+}
+
+/** Phases and older products that hold the zone's bot and security protections. */
+const PROTECTION_PHASES = new Set(["http_request_sbfm", "http_request_firewall_managed", "http_request_firewall_custom", "http_ratelimit", "http_request_sanitize"]);
+const PROTECTION_PRODUCTS = new Set(["bic", "hot", "securityLevel", "uaBlock", "zoneLockdown", "waf", "rateLimit"]);
+/** Fields that narrow a rule below a whole host: a path, a client, an address, a header or a cookie. */
+const NARROWING_FIELDS = /\b(http\.request\.(uri|full_uri|method|headers|cookies)|http\.user_agent|http\.cookie|http\.referer|ip\.src|ip\.geoip|cf\.client\.bot|cf\.verified_bot_category|cf\.bot_management|raw\.http\.request)/;
+
+/**
+ * A custom rule that skips bot or security protections for every request to a host. Such a rule turns
+ * off Bot Fight Mode, the AI crawler block and managed rules for that host without the settings
+ * saying so: the settings read "on", and nothing applies.
+ */
+function skipRuleCheck(zone: ZoneData): CfCheck {
+	const rule = defineRule({
+		id: "waf-skip-scope",
+		area: "firewall",
+		title: "No custom rule skips protections for a whole host",
+		why: "A skip rule that matches every request to a host turns off what it skips for that host, bots and AI crawlers included, while the zone's settings still say those protections are on.",
+	});
+	if (!zone.customRules.ok) return rule.couldNot("medium", zone.customRules, PERMISSIONS.waf);
+	const wide: string[] = [];
+	for (const item of zone.customRules.value) {
+		if (item.enabled === false || item.action !== "skip") continue;
+		const params = item.action_parameters ?? {};
+		const skipped = [...(params.phases ?? []).filter((phase) => PROTECTION_PHASES.has(phase)), ...(params.products ?? []).filter((product) => PROTECTION_PRODUCTS.has(product)), ...(params.ruleset === "current" ? ["the remaining custom rules"] : [])];
+		const expression = ruleText(item.expression, 300);
+		if (skipped.length === 0 || NARROWING_FIELDS.test(expression)) continue;
+		wide.push(`${ruleText(item.description, 80) || "a rule with no description"}: skips ${skipped.join(", ")} when ${expression || "(no expression)"}`);
+	}
+	const count = zone.customRules.value.length;
+	if (wide.length === 0) return rule.passed("medium", count === 0 ? "The zone has no custom rules." : `${count} custom rule${count === 1 ? "" : "s"}; none skips protections for a whole host.`);
+	return rule.failed("medium", `${wide.length} skip rule${wide.length === 1 ? " matches" : "s match"} every request to a host.`, {
+		items: wide,
+		fix: [`In ${PATHS.securityRules}, narrow each rule listed to the paths, addresses or clients that need it (a webhook path, a monitor's address), or end it with a rule that blocks AI crawlers again.`],
+	});
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rules: redirects
+// ---------------------------------------------------------------------------------------------
+
+export function ruleChecks(zone: ZoneData): CfCheck[] {
+	const rule = defineRule({
+		id: "redirect-rules",
+		area: "rules",
+		title: "Redirect rules send visitors to https",
+		why: "A redirect to a plain http address undoes Always Use HTTPS for that path: the next request can be read and changed on the way. The list also shows where each redirect sends visitors, so a forgotten one stands out.",
+	});
+	if (!zone.redirects.ok) return [rule.couldNot("low", zone.redirects, PERMISSIONS.redirects)];
+	const items: string[] = [];
+	const plain: string[] = [];
+	for (const item of zone.redirects.value) {
+		if (item.action !== "redirect") continue;
+		const from = item.action_parameters?.from_value ?? {};
+		const value = ruleText(from.target_url?.value, 200);
+		const expression = ruleText(from.target_url?.expression, 200);
+		const target = value || (expression ? `an address built by ${expression}` : "a target Cloudflare did not give");
+		const line = `${ruleText(item.description, 80) || "a rule with no description"}: ${ruleText(item.expression, 160) || "(no expression)"} → ${typeof from.status_code === "number" ? `${from.status_code} ` : ""}${target}${item.enabled === false ? " (off)" : ""}`;
+		items.push(line);
+		if (item.enabled !== false && (/^http:\/\//i.test(value) || /"http:\/\//i.test(expression))) plain.push(line);
+	}
+	if (plain.length > 0) {
+		return [
+			rule.failed("medium", `${plain.length} of ${items.length} redirect rule${items.length === 1 ? "" : "s"} send${plain.length === 1 ? "s" : ""} visitors to plain http.`, {
+				items: plain,
+				fix: [`In ${PATHS.rules}, open Redirect Rules and change each target listed to https.`],
+			}),
+		];
+	}
+	return [rule.passed("low", items.length === 0 ? "The zone has no redirect rules." : `${items.length} redirect rule${items.length === 1 ? "" : "s"}, none to plain http.`, { items })];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Workers
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Each Worker and how it is reached: a custom domain, a route in a zone, or its workers.dev address.
+ * A Worker on its own domain that still answers on workers.dev is reached past the zone's WAF, bot and
+ * AI-crawler settings; a domain or route left pointing at a Worker that is gone fails every request; a
+ * Worker with no way in is often left over.
+ */
+export function workerChecks(data: WorkersData): CfCheck[] {
+	const devRule = defineRule({
+		id: "workers-dev",
+		area: "workers",
+		title: "Workers on their own domain do not also answer on workers.dev",
+		why: "A Worker's workers.dev address is outside your zones, so the zone's WAF, bot and AI-crawler settings do not apply there. Once a Worker has its own domain, the workers.dev address is a second way in that nobody watches.",
+	});
+	const targetRule = defineRule({
+		id: "worker-targets",
+		area: "workers",
+		title: "Every custom domain and route points at a Worker in the account",
+		why: "A custom domain or route whose Worker was deleted or renamed answers every request with an error.",
+	});
+	const unreachableRule = defineRule({
+		id: "worker-unreachable",
+		area: "workers",
+		title: "Every Worker has a way in",
+		why: "A Worker with no custom domain, no route and no workers.dev address can run only from a schedule or another Worker's binding. One that does neither is left over, and its code and settings stay in the account.",
+	});
+	if (!data.scripts.ok) {
+		return [devRule.couldNot("low", data.scripts, data.permissions.scripts), targetRule.couldNot("medium", data.scripts, data.permissions.scripts), unreachableRule.couldNot("low", data.scripts, data.permissions.scripts)];
+	}
+	const scripts = data.scripts.value;
+	const names = new Set(scripts.map((script) => script.name));
+	const entries = (read: Read<WorkerEntry[]>) => (read.ok ? read.value.filter((entry) => entry.worker !== null) : []);
+	const ways = (name: string) => [...entries(data.domains).filter((entry) => entry.worker === name), ...entries(data.routes).filter((entry) => entry.worker === name)].map((entry) => entry.where);
+	/** Whether the Worker answers on workers.dev: never when the account has no workers.dev subdomain. */
+	const onDev = (script: WorkerScript): Read<boolean> => (data.subdomain.ok && data.subdomain.value === null ? { ok: true, value: false } : script.workersDev);
+	const devAddress = (name: string) => (data.subdomain.ok && data.subdomain.value ? `${name}.${data.subdomain.value}.workers.dev` : "its workers.dev address");
+	const unreadEntries = !data.domains.ok ? { read: data.domains, permission: data.permissions.scripts } : !data.routes.ok ? { read: data.routes, permission: data.permissions.routes } : null;
+	const out: CfCheck[] = [];
+
+	// On workers.dev as well as its own domain.
+	if (unreadEntries) out.push(devRule.couldNot("low", unreadEntries.read, unreadEntries.permission));
+	else {
+		const both: string[] = [];
+		const unknown: string[] = [];
+		const inventory: string[] = [];
+		for (const script of scripts) {
+			const own = ways(script.name);
+			const dev = onDev(script);
+			inventory.push(`${script.name}: ${[...own, ...(dev.ok && dev.value ? [devAddress(script.name)] : [])].slice(0, 6).join(", ") || "no way in"}${dev.ok ? "" : " (workers.dev not read)"}`);
+			if (own.length === 0) continue;
+			if (!dev.ok) unknown.push(script.name);
+			else if (dev.value) both.push(`${script.name}: ${own.slice(0, 3).join(", ")} and ${devAddress(script.name)}`);
+		}
+		if (both.length > 0)
+			out.push(
+				devRule.failed("low", `${both.length} Worker${both.length === 1 ? " answers" : "s answer"} on workers.dev as well as on ${both.length === 1 ? "its" : "their"} own domain.`, {
+					items: both,
+					fix: [`In ${PATHS.workers}, open each Worker listed, then Settings, then Domains & Routes, and disable workers.dev. In the Worker's own configuration, set workers_dev to false so the next deploy keeps it off.`],
+				}),
+			);
+		else if (unknown.length > 0) out.push(devRule.unknown("low", `Cloudflare did not say whether ${unknown.length} Worker${unknown.length === 1 ? "" : "s"} with a domain of ${unknown.length === 1 ? "its" : "their"} own also answer${unknown.length === 1 ? "s" : ""} on workers.dev.`, { items: unknown }));
+		else out.push(devRule.passed("low", scripts.length === 0 ? "The account has no Workers." : `${scripts.length} Worker${scripts.length === 1 ? "" : "s"}; how each is reached is listed below.`, { items: inventory }));
+	}
+
+	// Domains and routes whose Worker is gone.
+	if (unreadEntries) out.push(targetRule.couldNot("medium", unreadEntries.read, unreadEntries.permission));
+	else {
+		const orphans = [...entries(data.domains), ...entries(data.routes)].filter((entry) => !names.has(entry.worker as string)).map((entry) => `${entry.where} → ${entry.worker}`);
+		out.push(
+			orphans.length > 0
+				? targetRule.failed("medium", `${orphans.length} custom domain${orphans.length === 1 ? " or route points" : "s or routes point"} at a Worker that is not in the account.`, {
+						items: orphans,
+						fix: [`In ${PATHS.workers}, deploy the Worker again under that name, or remove the custom domain or route.`],
+					})
+				: targetRule.passed("medium", "Every custom domain and route points at a Worker in the account."),
+		);
+	}
+
+	// Workers with no way in.
+	if (unreadEntries) out.push(unreachableRule.couldNot("low", unreadEntries.read, unreadEntries.permission));
+	else {
+		const unread = scripts.filter((script) => ways(script.name).length === 0 && !onDev(script).ok);
+		const closed = scripts.filter((script) => {
+			const dev = onDev(script);
+			return ways(script.name).length === 0 && dev.ok && !dev.value;
+		});
+		if (closed.length > 0)
+			out.push(
+				unreachableRule.failed("low", `${closed.length} Worker${closed.length === 1 ? " has" : "s have"} no custom domain, no route and no workers.dev address. Delete ${closed.length === 1 ? "it" : "each"} if no schedule or binding uses it.`, {
+					items: closed.map((script) => script.name),
+					fix: [`In ${PATHS.workers}, check each Worker listed for a Cron Trigger or another Worker's binding to it, and delete it if it has neither.`],
+				}),
+			);
+		else if (unread.length > 0) out.push(unreachableRule.unknown("low", `Cloudflare did not say whether ${unread.length} Worker${unread.length === 1 ? "" : "s"} without a domain or route answer${unread.length === 1 ? "s" : ""} on workers.dev.`, { items: unread.map((script) => script.name) }));
+		else out.push(unreachableRule.passed("low", scripts.length === 0 ? "The account has no Workers." : "Every Worker has a custom domain, a route or a workers.dev address."));
+	}
 	return out;
 }
 
@@ -1001,6 +1277,64 @@ export function tokenBreadth(token: ApiToken): { writes: string[]; everywhere: b
 		if (writing.length > 0 && resources.some((resource) => ALL_RESOURCES.test(resource) || resource.endsWith(".*"))) everywhere = true;
 	}
 	return { writes: [...writes], everywhere, ipLimited: (token.condition?.request_ip?.in?.length ?? 0) > 0, expires: typeof token.expires_on === "string" && token.expires_on !== "" };
+}
+
+/** What Cloudflare said about the token Porchlight audits with, and the token as its own list shows it. */
+export interface AuditToken {
+	status: string;
+	expiresOn?: string;
+	/** The token's entry in the list of tokens, with its permissions; null when the list does not hold it. */
+	own: Read<ApiToken | null>;
+	/** The permission that reads that list. */
+	permission: string;
+	/** The permissions Porchlight's own changes need, which a token kept for them may hold. */
+	changePermissions: string[];
+}
+
+/**
+ * The audit token itself: active, not about to expire, and unable to change anything. An audit only
+ * reads, so a token that can write is a key to the account kept on this computer for no reason the
+ * audit needs; the two write permissions Porchlight's approved changes use are said apart.
+ */
+export function auditTokenChecks(token: AuditToken, now: Date): CfCheck[] {
+	const active = defineRule({ id: "audit-token-active", area: "account", title: "The audit token is active", why: "An audit with a token Cloudflare no longer accepts reads nothing." });
+	const expiry = defineRule({
+		id: "audit-token-expiry",
+		area: "account",
+		title: "The audit token has an end date, not too close",
+		why: "A token with no end date works for whoever finds it for as long as nobody deletes it. One that ends within two weeks stops the audit then.",
+	});
+	const readOnly = defineRule({
+		id: "audit-token-read-only",
+		area: "account",
+		title: "The audit token can only read",
+		why: "The audit only reads. A token that can also change the account lets anyone who copies it from this computer change your zones, DNS or Workers.",
+	});
+	const out: CfCheck[] = [];
+	out.push(token.status === "active" ? active.passed("high", "Cloudflare says it is active.") : active.failed("high", `Cloudflare says it is ${ruleText(token.status, 30) || "not active"}.`, { fix: [`Make a new token in ${PATHS.userTokens} and save it under Settings → Cloudflare.`] }));
+
+	const ends = Date.parse(token.expiresOn ?? "");
+	const renew = [`In ${PATHS.userTokens} (or ${PATHS.accountTokens} for an account token), roll the token or make a new one with an end date, and save it under Settings → Cloudflare.`];
+	if (Number.isNaN(ends)) out.push(expiry.failed("low", "It never expires.", { fix: renew }));
+	else {
+		const days = Math.floor((ends - now.getTime()) / DAY);
+		const date = new Date(ends).toISOString().slice(0, 10);
+		if (days <= 3) out.push(expiry.failed("high", `It expires in ${Math.max(days, 0)} day${days === 1 ? "" : "s"}, on ${date}; the audit stops then.`, { fix: renew }));
+		else if (days <= 14) out.push(expiry.failed("medium", `It expires in ${days} days, on ${date}; the audit stops then.`, { fix: renew }));
+		else out.push(expiry.passed("medium", `It expires on ${date}.`));
+	}
+
+	if (!token.own.ok) out.push(readOnly.couldNot("high", token.own, token.permission));
+	else if (token.own.value === null) out.push(readOnly.unknown("high", "The token was not in the list of tokens it can read, so its permissions are not known.", { permission: token.permission }));
+	else {
+		const writes = tokenBreadth(token.own.value).writes;
+		const beyond = writes.filter((name) => !token.changePermissions.includes(name));
+		const fix = [`In ${PATHS.userTokens}, make a new token with Read permissions only, save it under Settings → Cloudflare, and delete this one. Make Porchlight's approved changes with a second token, kept only while you make them, or make them in Cloudflare's dashboard.`];
+		if (beyond.length > 0) out.push(readOnly.failed("critical", `It can change the account: ${beyond.slice(0, 6).join(", ")}${beyond.length > 6 ? ", …" : ""}.`, { fix }));
+		else if (writes.length > 0) out.push(readOnly.failed("medium", `It holds ${writes.join(" and ")}, which only Porchlight's approved changes use; the audit itself needs none.`, { fix }));
+		else out.push(readOnly.passed("high", "Every permission it holds is a read."));
+	}
+	return out;
 }
 
 export function tokenChecks(id: string, title: string, tokens: Read<ApiToken[]>, permission: string, path: string, now: Date, selfId?: string): CfCheck {

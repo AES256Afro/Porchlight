@@ -153,8 +153,10 @@ test("an account-owned token is verified under its account", async () => {
 	assert.deepEqual({ ok: verified.ok, kind: verified.kind, id: verified.id }, { ok: true, kind: "account", id: SELF_TOKEN_ID });
 	const report = await auditCloudflare({ token: fakeCloudflareToken(), fetchFn: world.fetchFn, lookups: false, ownershipTokens: {}, now: () => world.now });
 	assert.equal(report.token.kind, "account");
-	// An account token has no user tokens to read, so that permission is not asked for.
-	assert.deepEqual(report.userChecks, []);
+	// An account token has no user tokens to read, so that permission is not asked for; its own checks are there.
+	assert.deepEqual(report.userChecks.map((check) => check.id), ["audit-token-active", "audit-token-expiry", "audit-token-read-only"]);
+	// It was not in the account's list of tokens, so whether it can write is not known.
+	assert.equal(report.userChecks.find((check) => check.id === "audit-token-read-only")?.status, "unknown");
 	assert.ok(!report.permissions.some((permission) => permission.scope === "User"));
 });
 
@@ -414,4 +416,97 @@ test("Settings and the documentation name only the changes Porchlight offers (F-
 	assert.doesNotMatch(doc, /not applied by Porchlight/);
 	assert.doesNotMatch(doc, /approve one at a time/);
 	for (const words of ["DNSSEC", "Full (strict)", "DMARC record that only reports", "current value"]) assert.ok(doc.includes(words), words);
+});
+
+function accountCheck(report: CfReport, id: string) {
+	const found = [...report.accounts.flatMap((account) => account.checks), ...report.userChecks].find((item) => item.id === id);
+	assert.ok(found, `no account check ${id}`);
+	return found;
+}
+
+test("Workers: each one and how it is reached, one on workers.dev beside its own domain, domains and routes left pointing at Workers that are gone, and one with no way in", async () => {
+	const { report, world } = await audit();
+	const dev = accountCheck(report, "workers-dev");
+	assert.equal(dev.status, "failed");
+	assert.deepEqual(dev.items, ["site-worker: app.free.example and site-worker.example-sub.workers.dev"]);
+	const targets = accountCheck(report, "worker-targets");
+	assert.equal(targets.status, "failed");
+	assert.equal(targets.severity, "medium");
+	assert.deepEqual(targets.items, ["old.pro.example → deleted-worker", "free.example/legacy/* → gone-worker"]);
+	const closed = accountCheck(report, "worker-unreachable");
+	assert.equal(closed.status, "failed");
+	assert.deepEqual(closed.items, ["lonely-worker"], "a route with no Worker is not a Worker, and routed-worker has a route");
+	// Only reads, and never a Worker's code, settings or secrets.
+	const workerReads = world.sent.filter((request) => request.path.includes("/workers/"));
+	assert.ok(workerReads.length > 0 && workerReads.every((request) => request.method === "GET"));
+	assert.ok(workerReads.every((request) => /\/workers\/(scripts|domains|subdomain|routes)$|\/workers\/scripts\/[a-z-]+\/subdomain$/.test(request.path)), "no script content, settings or secrets are asked for");
+});
+
+test("Workers the token may not read are Could not check, naming the permission, never passed", async () => {
+	const { report } = await audit({ denyWorkers: true });
+	for (const id of ["workers-dev", "worker-targets", "worker-unreachable"]) {
+		const item = accountCheck(report, id);
+		assert.equal(item.status, "unknown", id);
+		assert.equal(item.permission, "Workers Scripts Read", id);
+	}
+	assert.equal(report.permissions.find((permission) => permission.name === "Workers Scripts Read")?.granted, false);
+});
+
+test("custom rules: a skip rule for a whole host is found, one for a single path is not; redirect rules are listed and a plain-http target fails", async () => {
+	const { report } = await audit();
+	const skip = find(report, "pro.example", "waf-skip-scope");
+	assert.equal(skip.status, "failed");
+	assert.equal(skip.items?.length, 1);
+	assert.match(skip.items?.[0] ?? "", /skips http_request_sbfm, http_request_firewall_managed, bic when \(http\.host eq "api\.pro\.example"\)/);
+	assert.equal(find(report, "free.example", "waf-skip-scope").status, "passed", "a zone with no custom rules answers 404, which is none");
+
+	const redirects = find(report, "pro.example", "redirect-rules");
+	assert.equal(redirects.status, "failed");
+	assert.deepEqual(redirects.items, ['old shop: (http.host eq "shop.pro.example") → 301 http://store.example.net/'], "a rule that is off is not a problem");
+	const free = find(report, "free.example", "redirect-rules");
+	assert.equal(free.status, "passed");
+	assert.match(free.items?.[0] ?? "", /→ 301 an address built by concat\("https:\/\/free\.example"/);
+
+	// A hostile description is kept as text: exports escape it for their format.
+	assert.ok(!exportCloudflare(report, "html").body.includes("<script>"));
+});
+
+test("AI crawler settings: blocked, AI Labyrinth and managed robots.txt pass; open, each fails; unread, each is Could not check", async () => {
+	const closed = (await audit()).report;
+	for (const id of ["ai-training", "ai-labyrinth", "robots-managed"]) assert.equal(find(closed, "free.example", id).status, "passed", id);
+	const open = (await audit({ aiOpen: true })).report;
+	assert.deepEqual(
+		["ai-training", "ai-labyrinth", "robots-managed"].map((id) => [id, find(open, "free.example", id).status, find(open, "free.example", id).severity]),
+		[
+			["ai-training", "failed", "medium"],
+			["ai-labyrinth", "failed", "low"],
+			["robots-managed", "failed", "low"],
+		],
+	);
+	// pro.example's bot settings answer 403.
+	for (const id of ["ai-training", "ai-labyrinth", "robots-managed"]) assert.equal(find(closed, "pro.example", id).permission, "Bot Management Read", id);
+});
+
+test("the audit token: active, its end date (none low, 14 days medium, 3 high), and no Edit or Write permission", async () => {
+	const at = (days?: number) => audit({ ...(days === undefined ? {} : { selfExpiresInDays: days }) }).then(({ report }) => accountCheck(report, "audit-token-expiry"));
+	assert.deepEqual([(await at()).status, (await at()).severity], ["failed", "low"]);
+	assert.deepEqual([(await at(10)).status, (await at(10)).severity], ["failed", "medium"]);
+	assert.deepEqual([(await at(2)).status, (await at(2)).severity], ["failed", "high"]);
+	assert.equal((await at(90)).status, "passed");
+
+	const { report } = await audit();
+	assert.equal(accountCheck(report, "audit-token-active").status, "passed");
+	assert.equal(accountCheck(report, "audit-token-read-only").status, "passed");
+	assert.equal(report.userChecks[0]?.id, "audit-token-active", "the token's own checks come first");
+
+	const own = (await audit({ selfPermissions: ["Zone Read", "DNS Write"] })).report;
+	const ownChanges = accountCheck(own, "audit-token-read-only");
+	assert.deepEqual([ownChanges.status, ownChanges.severity], ["failed", "medium"], "a write Porchlight's approved changes use is said apart");
+	const broad = (await audit({ selfPermissions: ["Zone Read", "Workers Scripts Edit", "DNS Write"] })).report;
+	const wide = accountCheck(broad, "audit-token-read-only");
+	assert.deepEqual([wide.status, wide.severity], ["failed", "critical"]);
+	assert.match(wide.detail, /Workers Scripts Edit/);
+	assert.ok(!wide.detail.includes("DNS Write"), "only the permissions beyond Porchlight's own changes are named as the problem");
+	// No token name in the audit token's checks: the model may read them.
+	for (const item of report.userChecks.filter((check) => check.id.startsWith("audit-token"))) assert.ok(!JSON.stringify(item).includes("Porchlight audit"));
 });

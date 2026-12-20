@@ -4,10 +4,14 @@
  * network lookup: for a zone whose `_porchlight-challenge` record proves it in this audit
  * (`checkOwnership`, invariant 1), the names its CNAME records point at outside the account are
  * looked up over DNS, to find records left pointing at services that are gone.
+ *
+ * Of Workers it reads names, custom domains, routes and whether each answers on workers.dev: never a
+ * Worker's code, settings, bindings or secrets.
  */
 import { checkOwnership, resolveDoh } from "../investigate/ownership.ts";
 import { accountPath, CfClient, isCloudflareId, MAX_PAGES, zonePath, type CfAnswer, type Sleep } from "./client.ts";
 import {
+	auditTokenChecks,
 	dnsChecks,
 	emailChecks,
 	firewallChecks,
@@ -16,6 +20,7 @@ import {
 	ownershipCheck,
 	PERMISSIONS,
 	PATHS,
+	ruleChecks,
 	tlsChecks,
 	tokenChecks,
 	type AccountContext,
@@ -28,7 +33,11 @@ import {
 	type Member,
 	type Read,
 	type RulesetRule,
+	type WorkerEntry,
+	type WorkerScript,
+	type WorkersData,
 	type ZoneData,
+	workerChecks,
 } from "./rules.ts";
 import { CF_AREAS, CF_PLANS, type CfAccountReport, type CfCheck, type CfPermissionState, type CfPlan, type CfProgress, type CfReport, type CfZoneReport } from "./types.ts";
 
@@ -45,8 +54,11 @@ export const READ_PERMISSIONS: { name: string; scope: "Zone" | "Account" | "User
 	{ name: PERMISSIONS.settings, scope: "Zone", purpose: "SSL/TLS mode, HTTPS, TLS versions, HSTS, Under Attack mode, Browser Integrity Check" },
 	{ name: PERMISSIONS.dns, scope: "Zone", purpose: "DNS records (CAA, SPF, DKIM, DMARC, proxied or not) and DNSSEC" },
 	{ name: PERMISSIONS.ssl, scope: "Zone", purpose: "Universal SSL, certificates and their expiry, authenticated origin pulls" },
-	{ name: PERMISSIONS.waf, scope: "Zone", purpose: "which WAF managed rulesets are deployed" },
-	{ name: PERMISSIONS.bots, scope: "Zone", purpose: "Bot Fight Mode and Super Bot Fight Mode" },
+	{ name: PERMISSIONS.waf, scope: "Zone", purpose: "which WAF managed rulesets are deployed, and custom rules that skip protections" },
+	{ name: PERMISSIONS.bots, scope: "Zone", purpose: "Bot Fight Mode, Super Bot Fight Mode, and the AI crawler block, AI Labyrinth and managed robots.txt" },
+	{ name: PERMISSIONS.redirects, scope: "Zone", purpose: "redirect rules and where each sends visitors" },
+	{ name: PERMISSIONS.workersRoutes, scope: "Zone", purpose: "which Worker each route in a zone runs" },
+	{ name: PERMISSIONS.workersScripts, scope: "Account", purpose: "your Workers' names, custom domains and workers.dev addresses; never their code, settings or secrets" },
 	{ name: PERMISSIONS.members, scope: "Account", purpose: "account members, their roles and two-factor authentication" },
 	{ name: PERMISSIONS.accountTokens, scope: "Account", purpose: "account-owned API tokens and how broad they are" },
 	{ name: PERMISSIONS.userTokens, scope: "User", purpose: "your own API tokens and how broad they are" },
@@ -112,6 +124,8 @@ const SHAPES = {
 	customs: listOf((cert) => isObject(cert) && optionalString(cert.status) && optionalString(cert.expires_on) && optionalArray(cert.hosts, (host) => typeof host === "string")),
 	records: listOf((record) => isObject(record) && typeof record.type === "string" && typeof record.name === "string" && (typeof record.content === "string" || !READ_CONTENT.has(record.type))),
 	members: listOf((member) => isObject(member) && (member.user === undefined || isObject(member.user)) && optionalArray(member.roles, isObject) && optionalArray(member.policies, (policy) => isObject(policy) && optionalArray(policy.permission_groups, isObject))),
+	workers: listOf(isObject),
+	routes: listOf((route) => isObject(route) && optionalString(route.pattern) && optionalString(route.script)),
 	tokens: listOf((token) => isObject(token) && optionalString(token.name) && optionalArray(token.policies, (policy) => isObject(policy) && optionalArray(policy.permission_groups, isObject))),
 } satisfies Record<string, Shape>;
 
@@ -148,8 +162,8 @@ export async function auditCloudflare(options: AuditOptions): Promise<CfReport> 
 
 	const notCovered: string[] = [
 		"The Global API Key and how members sign in (single sign-on, passkeys): Cloudflare's API does not show them.",
-		"Firewall custom rules, rate limiting rules, Page Rules and configuration rules: Porchlight reads which managed rules are deployed, not your own rules.",
-		"Workers, Pages, R2, Zero Trust and Tunnel settings.",
+		"Rate limiting rules, Page Rules, configuration rules and what most custom rules do: of your own rules Porchlight reads skip rules and redirect rules.",
+		"Workers' code, settings, bindings, Cron Triggers and secrets (only how each is reached), and Pages, R2, Zero Trust and Tunnel settings.",
 		"Your origin servers themselves. Porchlight reads Cloudflare's settings; it does not connect to your sites.",
 		"DNS at providers other than Cloudflare, and your registrar's settings (registrar lock, contact details).",
 	];
@@ -165,12 +179,13 @@ export async function auditCloudflare(options: AuditOptions): Promise<CfReport> 
 
 	const total = audited.length + 1;
 	const datas: { raw: RawZone; data: ZoneData }[] = [];
+	const routesByZone = new Map<string, Read<WorkerEntry[]>>();
 	for (const [index, raw] of audited.entries()) {
 		const id = raw.id as string;
 		const name = (raw.name as string).toLowerCase();
 		options.onProgress?.({ done: index, total, current: name });
 		const settingReads = await Promise.all(SETTING_IDS.map((setting) => client.get<{ value?: unknown }>(zonePath(id, `/settings/${setting}`))));
-		const [dnssec, universal, packs, customs, records, waf, bots, zoneAop] = await Promise.all([
+		const [dnssec, universal, packs, customs, records, waf, bots, zoneAop, custom, redirects, routes] = await Promise.all([
 			client.get<{ status?: string }>(zonePath(id, "/dnssec")),
 			client.get<{ enabled?: boolean }>(zonePath(id, "/ssl/universal/settings")),
 			client.get<CertificatePack[]>(zonePath(id, "/ssl/certificate_packs"), { status: "all" }),
@@ -179,6 +194,9 @@ export async function auditCloudflare(options: AuditOptions): Promise<CfReport> 
 			client.get<{ rules?: RulesetRule[] }>(zonePath(id, "/rulesets/phases/http_request_firewall_managed/entrypoint")),
 			client.get<BotSettings>(zonePath(id, "/bot_management")),
 			client.get<{ enabled?: boolean }>(zonePath(id, "/origin_tls_client_auth/settings")),
+			client.get<{ rules?: RulesetRule[] }>(zonePath(id, "/rulesets/phases/http_request_firewall_custom/entrypoint")),
+			client.get<{ rules?: RulesetRule[] }>(zonePath(id, "/rulesets/phases/http_request_dynamic_redirect/entrypoint")),
+			client.get<unknown>(zonePath(id, "/workers/routes")),
 		]);
 		const settings: ZoneData["settings"] = {};
 		for (const [i, setting] of SETTING_IDS.entries()) {
@@ -192,6 +210,15 @@ export async function auditCloudflare(options: AuditOptions): Promise<CfReport> 
 			settings[setting] = value.ok ? { ok: true, value: (value.value as { value?: unknown } | null)?.value } : value;
 		}
 		const wafRead = read(PERMISSIONS.waf, waf, SHAPES.object, { rules: [] });
+		// A phase with no rules yet has no entry point: Cloudflare answers 404, which is an empty list.
+		const entryRules = (permission: string, answer: CfAnswer<{ rules?: RulesetRule[] }>): Read<RulesetRule[]> => {
+			const value = read(permission, answer, SHAPES.object, { rules: [] });
+			if (!value.ok) return value;
+			const rules = value.value.rules ?? [];
+			return Array.isArray(rules) && rules.every(isObject) ? { ok: true, value: rules } : { ok: false, denied: false, message: "its answer was not in the form Porchlight expects" };
+		};
+		const routeRead = read(PERMISSIONS.workersRoutes, routes, SHAPES.routes);
+		routesByZone.set(id, routeRead.ok ? { ok: true, value: (routeRead.value as { pattern?: unknown; script?: unknown }[]).map((route) => ({ where: cleanText(route.pattern, 200) || "a route with no pattern", worker: typeof route.script === "string" && route.script !== "" ? cleanText(route.script, 64) : null })) } : routeRead);
 		datas.push({
 			raw,
 			data: {
@@ -207,6 +234,8 @@ export async function auditCloudflare(options: AuditOptions): Promise<CfReport> 
 				records: withContent(read(PERMISSIONS.dns, records, SHAPES.records)),
 				waf: wafRead.ok ? { ok: true, value: Array.isArray(wafRead.value.rules) ? wafRead.value.rules : [] } : wafRead,
 				bots: read(PERMISSIONS.bots, bots, SHAPES.object),
+				customRules: entryRules(PERMISSIONS.waf, custom),
+				redirects: entryRules(PERMISSIONS.redirects, redirects),
 				zoneAop: read(PERMISSIONS.ssl, zoneAop, SHAPES.object),
 				ownershipToken: options.ownershipTokens[name] ?? null,
 				lookups: { state: options.lookups ? "not-proven" : "off" },
@@ -232,7 +261,7 @@ export async function auditCloudflare(options: AuditOptions): Promise<CfReport> 
 		status: typeof raw.status === "string" ? raw.status : "unknown",
 		paused: raw.paused === true,
 		accountId: isCloudflareId(raw.account?.id) ? raw.account.id : "",
-		checks: sortChecks(guarded("zone", () => [...tlsChecks(data, context), ...dnsChecks(data, context), ...emailChecks(data), ...firewallChecks(data), ownershipCheck(data)])),
+		checks: sortChecks(guarded("zone", () => [...tlsChecks(data, context), ...dnsChecks(data, context), ...emailChecks(data), ...firewallChecks(data), ...ruleChecks(data), ownershipCheck(data)])),
 	}));
 
 	options.onProgress?.({ done: audited.length, total, current: "account members and API tokens" });
@@ -251,20 +280,45 @@ export async function auditCloudflare(options: AuditOptions): Promise<CfReport> 
 	for (const raw of rawZones) if (isCloudflareId(raw.account?.id) && !accountsSeen.has(raw.account.id)) accountsSeen.set(raw.account.id, accountName(raw.account.name));
 
 	const accounts: CfAccountReport[] = [];
+	/** The token lists read, to find the audit token's own entry. */
+	const tokenLists: Read<ApiToken[]>[] = [];
 	for (const [id, name] of accountsSeen) {
 		const members = read(PERMISSIONS.members, await client.list<Member>(accountPath(id, "/members"), {}, 50), SHAPES.members);
 		const tokens = read(PERMISSIONS.accountTokens, await client.list<ApiToken>(accountPath(id, "/tokens"), {}, 50), SHAPES.tokens);
+		if (verified.kind === "account") tokenLists.push(tokens);
+		const workers = await readWorkers(client, id, rawZones, audited, routesByZone, read);
 		accounts.push({
 			id,
 			name,
-			checks: sortChecks(guarded("account", () => [...memberChecks(members), tokenChecks("account-tokens", "Account API tokens", tokens, PERMISSIONS.accountTokens, PATHS.accountTokens, context.now, verified.id)])),
+			checks: sortChecks(
+				guarded("account", () => [...memberChecks(members), tokenChecks("account-tokens", "Account API tokens", tokens, PERMISSIONS.accountTokens, PATHS.accountTokens, context.now, verified.id), ...workerChecks(workers)]),
+			),
 		});
 	}
 	const userChecks: CfCheck[] = [];
 	if (verified.kind === "user") {
 		const tokens = read(PERMISSIONS.userTokens, await client.list<ApiToken>("/user/tokens", {}, 50), SHAPES.tokens);
+		tokenLists.push(tokens);
 		userChecks.push(...guarded("account", () => [tokenChecks("user-tokens", "Your API tokens", tokens, PERMISSIONS.userTokens, PATHS.userTokens, context.now, verified.id)]));
 	}
+	// The audit token's own entry: found in a list that was read, or the first list's failure.
+	const found = tokenLists.flatMap((list) => (list.ok ? list.value : [])).find((token) => verified.id !== undefined && token.id === verified.id);
+	const unread = tokenLists.find((list) => !list.ok);
+	const own: Read<ApiToken | null> = found ? { ok: true, value: found } : unread && !unread.ok ? unread : tokenLists.length === 0 ? { ok: false, denied: false, message: "no list of tokens was read" } : { ok: true, value: null };
+	userChecks.unshift(
+		...guarded("account", () =>
+			auditTokenChecks(
+				{
+					status: verified.status ?? "active",
+					...(verified.expiresOn ? { expiresOn: verified.expiresOn } : {}),
+					own,
+					permission: verified.kind === "user" ? PERMISSIONS.userTokens : PERMISSIONS.accountTokens,
+					changePermissions: WRITE_PERMISSIONS.map((permission) => permission.name),
+				},
+				context.now,
+			),
+		),
+	);
 	options.onProgress?.({ done: total, total, current: "" });
 
 	const permissions: CfPermissionState[] = READ_PERMISSIONS.filter((permission) => permission.scope !== "User" || verified.kind === "user").map((permission) => ({
@@ -284,6 +338,65 @@ export async function auditCloudflare(options: AuditOptions): Promise<CfReport> 
 		notCovered,
 		lookups: options.lookups,
 	};
+}
+
+type ReadFn = <T>(permission: string, answer: CfAnswer<T>, shape: Shape, missingAs?: T) => Read<T>;
+
+/** Text Cloudflare gives (a name, a pattern), as text: no control characters, cut short. */
+function cleanText(value: unknown, max: number): string {
+	return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim().slice(0, max) : "";
+}
+
+/** A Worker's name as Cloudflare allows it, and as Porchlight puts it in an address. */
+const WORKER_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+/** Workers whose workers.dev setting is read, so a huge account still ends its audit. */
+const MAX_WORKERS = 200;
+
+/**
+ * One account's Workers and every way in. Routes live in zones: they are known whole only when every
+ * zone of the account was audited and its routes were read.
+ */
+async function readWorkers(client: CfClient, accountId: string, rawZones: RawZone[], audited: RawZone[], routesByZone: Map<string, Read<WorkerEntry[]>>, read: ReadFn): Promise<WorkersData> {
+	const permissions = { scripts: PERMISSIONS.workersScripts, routes: PERMISSIONS.workersRoutes };
+	const [scriptList, domainList, subdomain] = await Promise.all([
+		client.get<unknown>(accountPath(accountId, "/workers/scripts")),
+		client.get<unknown>(accountPath(accountId, "/workers/domains")),
+		client.get<{ subdomain?: unknown }>(accountPath(accountId, "/workers/subdomain")),
+	]);
+	const scriptsRead = read(PERMISSIONS.workersScripts, scriptList, SHAPES.workers);
+	let scripts: Read<WorkerScript[]>;
+	if (!scriptsRead.ok) scripts = scriptsRead;
+	else {
+		const named = (scriptsRead.value as { id?: unknown }[]).map((script) => cleanText(script.id, 64)).filter((name) => name !== "");
+		const out: WorkerScript[] = [];
+		for (const [index, name] of named.entries()) {
+			if (!WORKER_NAME.test(name)) out.push({ name, workersDev: { ok: false, denied: false, message: "its name is not one Porchlight puts in an address" } });
+			else if (index >= MAX_WORKERS) out.push({ name, workersDev: { ok: false, denied: false, message: `only the first ${MAX_WORKERS} Workers are asked` } });
+			else {
+				const dev = read(PERMISSIONS.workersScripts, await client.get<{ enabled?: unknown }>(accountPath(accountId, `/workers/scripts/${name}/subdomain`)), SHAPES.object);
+				out.push({ name, workersDev: !dev.ok ? dev : typeof dev.value.enabled === "boolean" ? { ok: true, value: dev.value.enabled } : { ok: false, denied: false, message: "its answer did not say" } });
+			}
+		}
+		scripts = { ok: true, value: out };
+	}
+	const domainsRead = read(PERMISSIONS.workersScripts, domainList, SHAPES.workers);
+	const domains: Read<WorkerEntry[]> = domainsRead.ok
+		? { ok: true, value: (domainsRead.value as { hostname?: unknown; service?: unknown }[]).map((domain) => ({ where: cleanText(domain.hostname, 253) || "a domain with no name", worker: cleanText(domain.service, 64) || null })) }
+		: domainsRead;
+	// No workers.dev subdomain (404) means nothing answers there.
+	const subRead = read(PERMISSIONS.workersScripts, subdomain, SHAPES.object, {});
+	const sub: Read<string | null> = subRead.ok ? { ok: true, value: /^[a-z0-9-]{1,63}$/.test(String(subRead.value.subdomain ?? "")) ? String(subRead.value.subdomain) : null } : subRead;
+
+	const zonesOfAccount = rawZones.filter((zone) => zone.account?.id === accountId);
+	const auditedIds = new Set(audited.map((zone) => zone.id));
+	const routeReads = zonesOfAccount.map((zone) => routesByZone.get(zone.id as string));
+	const notRead = routeReads.find((value) => value !== undefined && !value.ok);
+	const routes: Read<WorkerEntry[]> = zonesOfAccount.some((zone) => !auditedIds.has(zone.id))
+		? { ok: false, denied: false, message: "not every zone of the account was audited, so its routes were not all read" }
+		: notRead && !notRead.ok
+			? notRead
+			: { ok: true, value: routeReads.flatMap((value) => (value?.ok ? value.value : [])) };
+	return { scripts, domains, routes, subdomain: sub, permissions };
 }
 
 /**

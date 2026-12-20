@@ -23,6 +23,7 @@ export const PERMISSIONS = {
 	},
 	secretAlerts: { name: "Secret scanning alerts: Read-only", classic: "security_events (or repo)", purpose: "open secret-scanning alerts, counted by type; GitHub is asked to leave the secret out" },
 	dependabotAlerts: { name: "Dependabot alerts: Read-only", classic: "security_events (or repo)", purpose: "open Dependabot alerts, counted by severity" },
+	codeScanningAlerts: { name: "Code scanning alerts: Read-only", classic: "security_events (or repo)", purpose: "open code-scanning alerts, counted by severity and rule; never the code, path or message" },
 	webhooks: { name: "Webhooks: Read-only", classic: "read:repo_hook", purpose: "webhooks that send over plain http or do not check the certificate; only each one's host is kept" },
 } as const;
 export type PermissionKey = keyof typeof PERMISSIONS;
@@ -47,6 +48,13 @@ export interface Webhook {
 	noCertificateCheck: boolean;
 }
 
+/** One open code-scanning alert: its rule's id and severity, nothing of the code it points at. */
+export interface CodeAlert {
+	rule: string;
+	/** critical, high, medium, low, or unknown. */
+	severity: string;
+}
+
 export interface DeployKey {
 	title: string;
 	readOnly: boolean;
@@ -69,6 +77,8 @@ export interface RepoData {
 	dependabotAlerts: Read<string[]>;
 	/** Open secret-scanning alerts' types, when scanning is on; null when GitHub said it is off. */
 	secretAlerts: Read<string[] | null>;
+	/** Open code-scanning alerts; null when code scanning is off or has never been given an analysis. */
+	codeAlerts: Read<CodeAlert[] | null>;
 	/** Whether Actions may run at all. */
 	actionsOn: Read<boolean>;
 	workflow: Read<{ defaultPermission: string; canApprove: boolean }>;
@@ -111,7 +121,7 @@ const SETTINGS = "On GitHub, open the repository, then Settings";
 
 /** Every check for one repository, in a fixed order. */
 export function repoChecks(repo: RepoData): GhCheck[] {
-	return [...branchChecks(repo), ...secretChecks(repo), ...dependabotChecks(repo), ...actionsChecks(repo), deployKeyCheck(repo), webhookCheck(repo)];
+	return [...branchChecks(repo), ...secretChecks(repo), ...dependabotChecks(repo), codeScanningCheck(repo), ...actionsChecks(repo), deployKeyCheck(repo), webhookCheck(repo)];
 }
 
 // Branch protection and rulesets, on the default branch.
@@ -253,6 +263,34 @@ function dependabotChecks(repo: RepoData): GhCheck[] {
 		}),
 	);
 	return out;
+}
+
+// Code scanning.
+
+function codeScanningCheck(repo: RepoData): GhCheck {
+	const why = "A code-scanning alert is a place in the repository's own code that a scanner (CodeQL or another tool) found open to attack, such as injection or an unchecked path.";
+	const title = "No open code-scanning alerts";
+	if (!repo.codeAlerts.ok) return couldNot("code-scanning-open", "code", title, "high", why, repo.codeAlerts);
+	if (repo.codeAlerts.value === null) return check("code-scanning-open", "code", title, "unavailable", "high", "Code scanning is not set up for this repository, so it has no alerts to count.", why);
+	const alerts = repo.codeAlerts.value;
+	if (alerts.length === 0) return check("code-scanning-open", "code", title, "passed", "high", "GitHub has no open code-scanning alert for this repository.", why);
+	const worst = SEVERITY_ORDER.find((severity) => alerts.some((alert) => alert.severity === severity)) ?? "low";
+	const bySeverity = SEVERITY_ORDER.map((severity) => [severity, alerts.filter((alert) => alert.severity === severity).length] as const).filter(([, count]) => count > 0);
+	const unrated = alerts.filter((alert) => !SEVERITY_ORDER.includes(alert.severity as Severity)).length;
+	const more = repo.codeAlerts.partial ? "at least " : "";
+	return check(
+		"code-scanning-open",
+		"code",
+		title,
+		"failed",
+		worst,
+		`${more}${alerts.length} open ${alerts.length === 1 ? "alert" : "alerts"}: ${[...bySeverity.map(([severity, count]) => `${count} ${severity}`), ...(unrated > 0 ? [`${unrated} with no severity given`] : [])].join(", ")}. Counted by rule below.`,
+		why,
+		{
+			items: countBy(alerts.map((alert) => alert.rule)).map(([rule, count]) => `${rule}: ${count}`),
+			fix: ["On GitHub, open the repository, then Security, then Code scanning. Fix the code at each place an alert names, or dismiss the alert with a reason."],
+		},
+	);
 }
 
 // Actions.
