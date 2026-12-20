@@ -8,6 +8,9 @@
 // says which one a visitor is looking at, and a second one which of the sample projects is in use.
 // Nothing can be scanned, changed or sent in either: every such request is refused with a word on
 // where to get Porchlight. There is no session key, no secret and nothing kept on the server.
+//
+// /guide.html is the interactive demo: why use Porchlight, its pages as pictures with numbered parts,
+// and tasks on a working copy of the page. Its files are in public/ (shoot-guide.mjs takes the pictures).
 import {
 	exportDomain,
 	exportRepos,
@@ -99,7 +102,7 @@ const SECURITY_HEADERS = {
  * The note on every page: what this is, where the real thing is, and the way back to the other
  * demos. Static, in the page's own markup; demo.js adds the switch between the two recordings to it.
  */
-const NOTE = `<aside class="demo-note" id="demo-note" aria-label="About this demo"><p><strong>Demo</strong> with made-up repositories and domains. Porchlight runs on your own computer.</p><p class="demo-links"><a href="${REPOSITORY}" rel="noopener noreferrer">Get it on GitHub</a> <a href="${ALL_DEMOS}" rel="noopener noreferrer">All demos</a></p></aside>`;
+const NOTE = `<aside class="demo-note" id="demo-note" aria-label="About this demo"><p><strong>Demo</strong> with made-up repositories and domains. Porchlight runs on your own computer.</p><p class="demo-links"><a href="/guide.html">Interactive demo</a> <a href="${REPOSITORY}" rel="noopener noreferrer">Get it on GitHub</a> <a href="${ALL_DEMOS}" rel="noopener noreferrer">All demos</a></p></aside>`;
 const page = asset("index.html")!
 	.replace(
 		"</head>",
@@ -113,8 +116,26 @@ const page = asset("index.html")!
  */
 const LOOKUPS = new Set(["/api/github/repos", "/api/model/local/search", "/api/projects/preview"]);
 
+interface Env {
+	/** public/: the interactive demo (guide.html and guide/), the only files not built from cli/ui. */
+	ASSETS: { fetch(request: Request): Promise<Response> };
+}
+
+/**
+ * A file of the interactive demo, with the same headers as the rest of the demo. Its pictures do not
+ * change between deploys of one version, so it may be cached for a while, unlike the recordings.
+ */
+async function guideFile(request: Request, env: Env): Promise<Response> {
+	const file = await env.ASSETS.fetch(request);
+	if (!file.ok) return json({ error: "Not found" }, 404);
+	const headers = new Headers(file.headers);
+	for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
+	headers.set("cache-control", "public, max-age=600, no-transform");
+	return new Response(file.body, { status: file.status, headers });
+}
+
 export default {
-	async fetch(request: Request): Promise<Response> {
+	async fetch(request: Request, env: Env): Promise<Response> {
 		const url = new URL(request.url);
 		if (url.pathname === "/healthz") return text("ok\n", "text/plain; charset=utf-8");
 		const shown = cookie(request, WORLD_COOKIE) === "sample" ? SAMPLE : EMPTY;
@@ -122,6 +143,8 @@ export default {
 			if (request.method !== "GET" && request.method !== "HEAD")
 				return json({ error: "Method not allowed" }, 405);
 			if (url.pathname === "/") return text(page, TYPES.html!);
+			if (url.pathname === "/guide.html" || url.pathname.startsWith("/guide/"))
+				return guideFile(request, env);
 			if (url.pathname === "/demo.css") return text(demoCss, TYPES.css!);
 			if (url.pathname === "/demo.js") return text(demoJs, TYPES.js!);
 			// What each sample project's folder holds, for demo.js to show: the product's page does not list it.
@@ -145,7 +168,7 @@ export default {
 			throw err;
 		}
 	},
-} satisfies ExportedHandler;
+} satisfies ExportedHandler<Env>;
 
 /**
  * The recorded state or project list with the project in use put in: the visitor's choice among the
