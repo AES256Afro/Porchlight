@@ -792,6 +792,52 @@ test("exports a domain's roadmap, and shows each of its findings with a fix", as
 	assert.equal((await send(server, "GET", "/api/domains/..%2f..%2fadmin/export")).status, 400);
 });
 
+test("keeps the owner's accepted risks on a domain's findings beside the report, never in it (invariant 17)", async (t) => {
+	const report = {
+		domain: "example.com",
+		takenAt: "2026-11-17T09:00:00.000Z",
+		notes: [],
+		findings: [
+			{ id: "no-caa:example.com", severity: "low", host: "example.com", title: "No CAA record: any certificate authority may issue for this domain" },
+			{ id: "missing-header:www.example.com:referrer-policy", severity: "low", host: "www.example.com", title: "Missing referrer-policy header" },
+		],
+	};
+	const fetchFn = (async (url: URL) => {
+		if (url.pathname === "/domains/other.example") return Response.json({ domain: { name: "other.example" }, report: { ...report, domain: "other.example" } });
+		return Response.json({ domain: { name: "example.com" }, report });
+	}) as unknown as typeof fetch;
+	const monitor = monitorConfig({ PORCHLIGHT_MONITOR_URL: "https://monitor.example", PORCHLIGHT_ADMIN_TOKEN: ADMIN_TOKEN });
+	const server = await start(t, { monitor, fetchFn });
+
+	assert.deepEqual((await send(server, "GET", "/api/domains/example.com")).json.notes, {});
+	const accepted = await send(server, "POST", "/api/domain-notes", { body: { domain: "Example.com", findings: ["no-caa:example.com"], status: "accepted", note: "A CAA record gets the site blocked at work", until: "2099-01-31" } });
+	assert.equal(accepted.status, 200, JSON.stringify(accepted.json));
+	assert.equal(accepted.json.notes["no-caa:example.com"].status, "accepted");
+
+	const shown = (await send(server, "GET", "/api/domains/example.com")).json;
+	assert.deepEqual(Object.keys(shown.notes), ["no-caa:example.com"]);
+	assert.equal(shown.notes["no-caa:example.com"].note, "A CAA record gets the site blocked at work");
+	assert.equal(shown.notes["no-caa:example.com"].until, "2099-01-31");
+	assert.equal(shown.report.findings.length, 2, "the report itself is unchanged");
+	// Another domain's finding with the same ID is its own.
+	assert.deepEqual((await send(server, "GET", "/api/domains/other.example")).json.notes, {});
+
+	const cases: [Record<string, unknown>, number][] = [
+		[{ domain: "example.com", findings: ["no-such:example.com"], status: "accepted" }, 404],
+		[{ domain: "example.com", findings: ["no-caa:example.com"], status: "fixed" }, 400],
+		[{ domain: "example.com", findings: [], status: "accepted" }, 400],
+		[{ domain: "../admin", findings: ["no-caa:example.com"], status: "accepted" }, 400],
+		[{ domain: "example.com", findings: ["no-caa:example.com"], status: "open", until: "2099-01-31" }, 400],
+		[{ domain: "example.com", findings: ["no-caa:example.com"], status: "accepted", until: "2001-01-01" }, 400],
+	];
+	for (const [body, status] of cases) assert.equal((await send(server, "POST", "/api/domain-notes", { body })).status, status, JSON.stringify(body));
+	assert.equal((await send(server, "GET", "/api/domain-notes")).status, 405);
+
+	const reopened = await send(server, "POST", "/api/domain-notes", { body: { domain: "example.com", findings: ["no-caa:example.com"], status: "open", note: "" } });
+	assert.equal(reopened.json.notes["no-caa:example.com"], null);
+	assert.deepEqual((await send(server, "GET", "/api/domains/example.com")).json.notes, {});
+});
+
 test("says the monitor is not connected instead of failing obscurely", async (t) => {
 	const server = await start(t);
 

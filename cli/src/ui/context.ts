@@ -22,6 +22,8 @@ export interface ServerContext {
 	history: History;
 	/** The owner's status and note per finding (invariant 17). */
 	notesPath: string;
+	/** The owner's status and note per finding of a monitored domain, beside the monitor's reports (invariant 17). */
+	domainNotesPath: string;
 	/** The model's judgements of the latest scan (invariant 16). */
 	analysisPath: string;
 	projects: ProjectStore;

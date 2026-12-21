@@ -40,6 +40,7 @@ import { menuStatusRoutes } from "./routes/menu-status.ts";
 import { createModels } from "./routes/models.ts";
 import { createMonitor } from "./routes/monitor.ts";
 import { noteRoutes } from "./routes/notes.ts";
+import { domainNoteRoutes } from "./routes/domain-notes.ts";
 import { orphanExportRoutes } from "./routes/orphan-notes.ts";
 import { osvDatabaseRoutes } from "./routes/osv-database.ts";
 import { createProjects } from "./routes/projects.ts";
@@ -222,6 +223,7 @@ export async function startUiServer(options: UiOptions): Promise<UiServer> {
 		reportDir,
 		history,
 		notesPath: join(reportDir, "finding-notes.json"),
+		domainNotesPath: join(reportDir, "domain-notes.json"),
 		analysisPath: join(reportDir, "repo-analysis.json"),
 		projects: projectsArea.projects,
 		log: projectsArea.log,
@@ -320,6 +322,7 @@ export async function startUiServer(options: UiOptions): Promise<UiServer> {
 		...state.pageRoutes,
 		...reportArea.historyRoutes,
 		...noteRoutes(ctx),
+		...domainNoteRoutes(ctx, monitorArea.latestDomainReport),
 		...state.watchRoutes,
 		...downloadArea.routes,
 		...models.routes(ctx),
