@@ -7,6 +7,7 @@ import type { GithubConfig } from "../../github/github.ts";
 import { monitorProblem } from "../../monitor/settings.ts";
 import type { Run } from "../../investigate/engine.ts";
 import { domainSuggestions, type MonitorReport } from "../../roadmap/domains.ts";
+import { domainNotesFor } from "./domain-notes.ts";
 import { isAnswerPlace, isLook } from "../../../ui/looks.js";
 import type { ServerContext } from "../context.ts";
 import type { Call, Gate } from "../gate.ts";
@@ -31,11 +32,21 @@ export interface StateSources {
 	busyWork(): string[];
 }
 
-/** Adds the repair for each open finding to a monitor answer that carries a scan report. */
-function withSuggestions(answer: unknown): unknown {
-	const report = (answer as { report?: MonitorReport | null } | null)?.report;
+/**
+ * Adds the repair for each open finding to a monitor answer that carries a scan report, and the owner's
+ * status and note for each (invariant 17), kept on this computer beside it.
+ */
+async function withSuggestions(answer: unknown, domainNotesPath: string): Promise<unknown> {
+	const shown = answer as { report?: MonitorReport | null; domain?: { name?: unknown } } | null;
+	const report = shown?.report;
 	if (!report || !Array.isArray(report.findings)) return answer;
-	return { ...(answer as object), suggestions: domainSuggestions(report) };
+	const name = typeof shown?.domain?.name === "string" ? shown.domain.name : null;
+	const tracked = name ? await domainNotesFor(domainNotesPath, name, report) : null;
+	return {
+		...(answer as object),
+		suggestions: domainSuggestions(report),
+		...(tracked ? { notes: tracked.notes, ...(tracked.problem ? { notesProblem: tracked.problem } : {}) } : {}),
+	};
 }
 
 export function stateRoutes(ctx: ServerContext, sources: StateSources) {
@@ -164,7 +175,7 @@ export function stateRoutes(ctx: ServerContext, sources: StateSources) {
 				under("/api/domains"),
 				async ({ req, res, url, body }) => {
 					const [code, answer] = await sources.proxyToMonitor(req.method ?? "GET", url.pathname, body);
-					return sendJson(res, code, withSuggestions(answer));
+					return sendJson(res, code, await withSuggestions(answer, ctx.domainNotesPath));
 				},
 			],
 		] as Route[],

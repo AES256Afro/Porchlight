@@ -9,6 +9,8 @@ import { domainFromInput, monitorSetupSteps, monitorStatusWords, overdueDomains 
 import { paginate } from "./list.js";
 import { severityBar, trendChart } from "./charts.js";
 import { hostsSection } from "./domain-hosts.js";
+import { savedWords } from "./finding-notes.js";
+import { acceptanceEnded, localDay, MAX_NOTE } from "./tracking.js";
 
 const WATCHES = "Watches the domains you own for new subdomains, DNS changes, expiring certificates and missing security headers. It only looks at what is public.";
 
@@ -18,6 +20,7 @@ const WATCHES = "Watches the domains you own for new subdomains, DNS changes, ex
 /** @typedef {import("../../monitor/src/types.ts").Change} Change */
 /** @typedef {import("../../monitor/src/types.ts").ScanReport} MonitorReport */
 /** @typedef {import("../../monitor/src/types.ts").HistoryEntry} HistoryEntry */
+/** @typedef {import("./tracking.js").FindingNote} FindingNote */
 
 /** Rows of a domain's open findings on one page, and kept scans in its history. */
 const PAGE_SIZE = 25;
@@ -198,7 +201,7 @@ export async function renderDomains(view, route) {
 
 	async function showDetail() {
 		if (!selected) return;
-		/** @type {{ domain: Domain, report: MonitorReport | null, suggestions?: Record<string, { title: string, how: string[] }> }} */
+		/** @type {{ domain: Domain, report: MonitorReport | null, suggestions?: Record<string, { title: string, how: string[] }>, notes?: Record<string, FindingNote>, notesProblem?: string }} */
 		let data;
 		try {
 			data = /** @type {any} */ (await api("GET", `/domains/${encodeURIComponent(selected)}`));
@@ -209,6 +212,7 @@ export async function renderDomains(view, route) {
 		}
 		const { domain, report } = data;
 		const suggestions = data.suggestions ?? {};
+		const notes = data.notes ?? {};
 		// Filled in when it arrives, so the report is not held up. A monitor deployed before it kept
 		// history this way answers "not found", and then nothing is shown.
 		const historySlot = h("div");
@@ -287,12 +291,20 @@ export async function renderDomains(view, route) {
 				: null,
 			domain.verified ? null : challengeCard(domain, verifyButton),
 			explain?.panel,
+			data.notesProblem ? banner("warning", "Your accepted risks could not be read", [data.notesProblem, "Every finding is shown as open until the file can be read."]) : null,
 			report
-				? reportView(report, suggestions, page, (next) => {
-						page = next;
-						route.replace({ page: page > 1 ? page : undefined });
-						void showDetail().then(() => /** @type {HTMLElement | null} */ (detail.querySelector("#domain-open-title"))?.focus());
-					})
+				? reportView(
+						report,
+						suggestions,
+						notes,
+						page,
+						(next) => {
+							page = next;
+							route.replace({ page: page > 1 ? page : undefined });
+							void showDetail().then(() => /** @type {HTMLElement | null} */ (detail.querySelector("#domain-open-title"))?.focus());
+						},
+						(ids, accept) => (accept ? openAcceptDialog(domain.name, ids, showDetail) : reopen(domain.name, ids, showDetail)),
+					)
 				: h(
 						"div",
 						{ class: "empty" },
@@ -566,21 +578,30 @@ function challengeCard(domain, verifyButton) {
 
 /**
  * A domain's latest report: one table of what is open, each new finding marked New rather than listed
- * twice, findings with the same repair on the same host in one row, paged (D-D1).
+ * twice, findings with the same repair on the same host in one row, paged (D-D1). Rows whose findings
+ * the owner accepted as a risk sit in their own list below, still counted as open (invariant 17); an
+ * acceptance past its end day puts the row back in the table, marked.
  *
  * @param {MonitorReport} report
  * @param {Record<string, { title: string, how: string[] }>} suggestions the repair for each open finding, by finding ID
+ * @param {Record<string, FindingNote>} notes the owner's status and note for each, by finding ID
  * @param {number} page
  * @param {(page: number) => void} go
+ * @param {RowAction} act
  */
-function reportView(report, suggestions, page, go) {
+function reportView(report, suggestions, notes, page, go, act) {
 	const count = (/** @type {MonitorFinding["severity"]} */ severity) => report.findings.filter((finding) => finding.severity === severity).length;
 	const summary = report.baseline
 		? "First scan: this is the baseline that later scans are compared with."
 		: `${plural(report.changes.length, "change", "changes")}, ${plural(report.newFindings.length, "new finding", "new findings")} and ${formatNumber(report.resolvedFindings.length)} fixed since the previous scan.`;
 	const fresh = new Set(report.baseline ? [] : report.newFindings.map((finding) => finding.id));
+	const isAccepted = (/** @type {string} */ id) => notes[id]?.status === "accepted" && !acceptanceEnded(notes[id]);
 	const rows = groupFindings(report.findings, suggestions);
-	const shown = paginate(rows, page, PAGE_SIZE);
+	const acceptedRows = rows.filter((row) => row.ids.every(isAccepted));
+	const openRows = rows.filter((row) => !row.ids.every(isAccepted));
+	const acceptedCount = report.findings.filter((finding) => isAccepted(finding.id)).length;
+	const shown = paginate(openRows, page, PAGE_SIZE);
+	const extra = [fresh.size > 0 ? `${formatNumber(fresh.size)} new` : null, acceptedCount > 0 ? `${formatNumber(acceptedCount)} accepted` : null].filter(Boolean).join(", ");
 	return h(
 		"div",
 		{ class: "report" },
@@ -596,21 +617,35 @@ function reportView(report, suggestions, page, go) {
 			? h(
 					"div",
 					null,
-					h("h3", { id: "domain-open-title", tabindex: "-1" }, `Open findings (${formatNumber(report.findings.length)}${fresh.size > 0 ? `, ${formatNumber(fresh.size)} new` : ""})`),
-					findingsTable(shown.items, fresh, true),
+					h("h3", { id: "domain-open-title", tabindex: "-1" }, `Open findings (${formatNumber(report.findings.length)}${extra ? `, ${extra}` : ""})`),
+					openRows.length > 0
+						? findingsTable(shown.items, fresh, { notes, act })
+						: h("p", { class: "hint" }, "You accepted every open finding as a risk. They are listed below."),
 					shown.pages > 1 ? pager(shown, "rows", go) : null,
 				)
 			: h("div", { class: "empty" }, h("h2", null, "No open findings"), h("p", null, "Nothing this scan checks for is wrong right now.")),
+		acceptedRows.length > 0
+			? h(
+					"details",
+					// Open from the start: a status moves a finding, it never hides one (invariant 17).
+					{ class: "options", open: true },
+					h("summary", null, `Accepted risks (${formatNumber(acceptedCount)})`),
+					h("p", { class: "hint" }, "Still found by every scan and counted as open above. Kept on this computer; they change no count, alert or export."),
+					findingsTable(acceptedRows, fresh, { notes, act, accepted: true }),
+				)
+			: null,
 		report.resolvedFindings.length > 0
 			? h(
 					"details",
 					{ class: "options" },
 					h("summary", null, `Fixed since the previous scan (${formatNumber(report.resolvedFindings.length)})`),
-					findingsTable(groupFindings(report.resolvedFindings, null), new Set(), false),
+					findingsTable(groupFindings(report.resolvedFindings, null), new Set(), null),
 				)
 			: null,
 	);
 }
+
+/** @typedef {(ids: string[], accept: boolean) => void} RowAction */
 
 /** @typedef {{ severity: MonitorFinding["severity"], host: string, titles: string[], ids: string[], fix: { title: string, how: string[] } | null }} FindingGroup */
 
@@ -642,9 +677,10 @@ function groupFindings(findings, suggestions) {
 /**
  * @param {FindingGroup[]} rows
  * @param {Set<string>} fresh ids of findings new in this scan
- * @param {boolean} withFix
+ * @param {{ notes: Record<string, FindingNote>, act: RowAction, accepted?: boolean } | null} open for open findings: the owner's notes and what Accept and Reopen do; null for fixed ones
  */
-function findingsTable(rows, fresh, withFix) {
+function findingsTable(rows, fresh, open) {
+	const withFix = open !== null && !open.accepted;
 	return h(
 		"div",
 		{ class: "table-wrap" },
@@ -654,13 +690,25 @@ function findingsTable(rows, fresh, withFix) {
 			h(
 				"thead",
 				null,
-				h("tr", null, h("th", { scope: "col" }, "Severity"), h("th", { scope: "col" }, "Host"), h("th", { scope: "col" }, "Finding"), withFix ? h("th", { scope: "col" }, "Suggested fix") : null),
+				h(
+					"tr",
+					null,
+					h("th", { scope: "col" }, "Severity"),
+					h("th", { scope: "col" }, "Host"),
+					h("th", { scope: "col" }, "Finding"),
+					withFix ? h("th", { scope: "col" }, "Suggested fix") : null,
+					open?.accepted ? h("th", { scope: "col" }, "Why accepted") : null,
+					open ? h("th", { scope: "col" }, h("span", { class: "visually-hidden" }, "Your call")) : null,
+				),
 			),
 			h(
 				"tbody",
 				null,
 				...rows.map((row) => {
 					const isNew = row.ids.some((id) => fresh.has(id));
+					const rowNotes = open ? row.ids.map((id) => open.notes[id]).filter((note) => note !== undefined) : [];
+					const ended = rowNotes.find((note) => acceptanceEnded(note));
+					const first = rowNotes[0];
 					return h(
 						"tr",
 						null,
@@ -670,6 +718,7 @@ function findingsTable(rows, fresh, withFix) {
 							"td",
 							{ class: "wrap col-what" },
 							isNew ? h("span", { class: "tag tag-new", title: "Not in the previous scan" }, "New") : null,
+							ended && !open?.accepted ? h("span", { class: "tag tag-status status-ended", title: `Accepted until ${ended.until}` }, "Acceptance ended") : null,
 							row.titles.length === 1 ? ` ${row.titles[0]}` : h("ul", { class: "plain-list tight" }, ...row.titles.map((title) => h("li", null, title))),
 						),
 						withFix
@@ -679,11 +728,97 @@ function findingsTable(rows, fresh, withFix) {
 									row.fix ? h("details", { class: "fix-details" }, h("summary", null, row.fix.title), h("ol", null, ...row.fix.how.map((step) => h("li", null, ...stepNodes(step, { copy: true }))))) : null,
 								)
 							: null,
+						open?.accepted
+							? h(
+									"td",
+									{ class: "wrap col-what" },
+									first?.note ? h("p", null, first.note) : h("p", { class: "hint" }, "No reason given"),
+									h("p", { class: "hint" }, first?.until ? `Until ${first.until}. ` : "No end date. ", first ? savedWords(first) : ""),
+								)
+							: null,
+						open
+							? h(
+									"td",
+									null,
+									h(
+										"button",
+										{ type: "button", class: "button", onclick: () => open.act(row.ids, !open.accepted) },
+										open.accepted ? "Reopen" : "Accept…",
+									),
+								)
+							: null,
 					);
 				}),
 			),
 		),
 	);
+}
+
+/**
+ * Asks why the risk is accepted and until when, then keeps it for these findings on this computer.
+ *
+ * @param {string} domain
+ * @param {string[]} ids
+ * @param {() => Promise<void>} done
+ */
+function openAcceptDialog(domain, ids, done) {
+	const error = h("p", { class: "form-error", role: "alert", hidden: true });
+	const note = /** @type {HTMLTextAreaElement} */ (
+		h("textarea", { name: "note", rows: 3, maxLength: MAX_NOTE, "aria-label": "Why the risk is accepted", placeholder: "Why: a rule elsewhere, a ticket, who decided…" })
+	);
+	const until = /** @type {HTMLInputElement} */ (h("input", { type: "date", name: "until", min: localDay(), "aria-label": "Accept until" }));
+	const submit = /** @type {HTMLButtonElement} */ (h("button", { type: "submit", class: "button primary" }, "Accept risk"));
+	const form = /** @type {HTMLFormElement} */ (
+		h(
+			"form",
+			{ method: "dialog", onsubmit: save },
+			h("h2", { id: "accept-title" }, ids.length === 1 ? "Accept this finding as a risk" : `Accept these ${ids.length} findings as a risk`),
+			h("p", null, `Moves ${ids.length === 1 ? "it" : "them"} to Accepted risks on ${domain}. Every scan still finds ${ids.length === 1 ? "it" : "them"}, and the counts, alerts and exports stay as they are.`),
+			h("label", { class: "field" }, h("span", { class: "hint" }, "Why (optional)"), note),
+			h("label", { class: "field" }, h("span", { class: "hint" }, "Until (optional): after this day it is listed as open again"), until),
+			error,
+			h("div", { class: "actions" }, h("button", { type: "button", class: "button", onclick: () => dialog.close() }, "Cancel"), submit),
+		)
+	);
+	const dialog = /** @type {HTMLDialogElement} */ (h("dialog", { class: "dialog", "aria-labelledby": "accept-title", onclose: () => dialog.remove() }, form));
+
+	/** @param {SubmitEvent} event */
+	async function save(event) {
+		event.preventDefault();
+		if (isOff(submit)) return;
+		setOff(submit, true);
+		error.hidden = true;
+		try {
+			await api("POST", "/domain-notes", { domain, findings: ids, status: "accepted", note: note.value, ...(until.value ? { until: until.value } : {}) });
+			dialog.close();
+			toast("Accepted");
+			await done();
+		} catch (err) {
+			replace(error, message(err));
+			error.hidden = false;
+			setOff(submit, false);
+		}
+	}
+
+	document.body.append(dialog);
+	dialog.showModal();
+}
+
+/**
+ * Puts accepted findings back in the open table.
+ *
+ * @param {string} domain
+ * @param {string[]} ids
+ * @param {() => Promise<void>} done
+ */
+async function reopen(domain, ids, done) {
+	try {
+		await api("POST", "/domain-notes", { domain, findings: ids, status: "open", note: "" });
+		toast("Reopened");
+		await done();
+	} catch (err) {
+		toast(message(err), "error");
+	}
 }
 
 /**

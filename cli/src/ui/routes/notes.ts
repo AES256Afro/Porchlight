@@ -14,19 +14,19 @@ import { otherMethods, type Route } from "../router.ts";
 const MAX_BULK_NOTES = 500;
 
 /** Where a status is set from, recorded beside it (R6U-7). */
-function noteSource(gate: Gate): NoteSource {
+export function noteSource(gate: Gate): NoteSource {
 	return gate.tailnet ? "device" : gate.loopbackOnly ? "here" : "service";
 }
 
 /** The note's text, checked as for one finding or many. */
-function noteText(fields: Record<string, unknown>): string {
+export function noteText(fields: Record<string, unknown>): string {
 	const note = fields.note ?? "";
 	if (typeof note !== "string" || note.length > MAX_NOTE) throw new HttpError(400, `Keep the note to ${MAX_NOTE} characters`);
 	return note;
 }
 
 /** An accepted risk may carry the last day it is accepted for: a day from today on, so it cannot be saved already ended. */
-function untilField(fields: Record<string, unknown>): string | undefined {
+export function untilField(fields: Record<string, unknown>): string | undefined {
 	const until = fields.until === undefined || fields.until === "" ? undefined : fields.until;
 	if (until !== undefined) {
 		if (fields.status !== "accepted") throw new HttpError(400, "Only an accepted risk has an end date");
