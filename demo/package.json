@@ -14,7 +14,7 @@
 		"@cloudflare/vite-plugin": "^2.0.0-rc.0",
 		"@types/node": "^24.19.2",
 		"cf": "^1.0.0-rc.1",
-		"typescript": "^7.0.2",
+		"typescript": "^7.1.2",
 		"vite": "npm:@voidzero-dev/vite-plus-core@1.5.1",
 		"vite-plus": "1.5.1"
 	},
