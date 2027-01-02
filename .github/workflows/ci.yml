@@ -29,7 +29,7 @@ jobs:
           repository: AES256Afro/BoxPilot
           ref: 20e5b7696d75a9520e8c824e96917c48ea8f9b1b # v1.253.0
           path: .boxpilot
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           # npm's download cache, keyed by the three lockfiles, so an unchanged install fetches nothing.
@@ -206,7 +206,7 @@ jobs:
         with:
           persist-credentials: false
       # nodejs.org's own build, which links only to macOS's libraries (build.sh checks), with its LICENSE beside bin/.
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       # Laid out as build.sh expects of each program: <folder>/bin/<program> and <folder>/LICENSE.
