@@ -5,7 +5,7 @@
 # Pinned by digest, so a release is built from exactly the base image it was tested on. To move to a
 # newer node:24-alpine, look up its index digest (`docker buildx imagetools inspect node:24-alpine`)
 # and replace it here; CI's container smoke test checks the result.
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 
 # gitleaks reads history with git. The repositories are someone else's files mounted read-only,
 # and git refuses to read a repository owned by another user unless told it is safe: only /repos
